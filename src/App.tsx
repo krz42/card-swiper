@@ -145,7 +145,11 @@ export default function App() {
             <div
               key={g.key}
               className={`card ghost ${g.yes ? 'fly-right' : 'fly-left'}`}
-              style={{ ['--x' as string]: `${g.x}px`, ['--y' as string]: `${g.y}px` }}
+              style={{
+                ['--x' as string]: `${g.x}px`,
+                ['--y' as string]: `${g.y}px`,
+                ['--rot' as string]: `${g.x * 0.06}deg`,
+              }}
               onAnimationEnd={() => setGhosts((all) => all.filter((x) => x.key !== g.key))}
             >
               <CardFace state={g.state} />
