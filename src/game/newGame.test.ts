@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cardKey, initialState, reduce, type Action } from './engine';
-import { questionText } from './texts';
+import { cardKey, initialState, questionText, reduce, type Action, type GameState } from './engine';
 
 const yes: Action = { type: 'answer', yes: true };
 const no: Action = { type: 'answer', yes: false };
 
-/** The playful cards as the task's Notes list them (wording waits for the human's yes, AC4). */
+/** The playful card texts, written out here so a change of wording is a deliberate change of this spec. */
 const PLAYFUL = [
   'Are you sure you don’t want to start a new game?',
   'Really? Not even one?',
@@ -14,6 +13,18 @@ const PLAYFUL = [
   'Your brain called. It wants a game. Start?',
   'Fine. But how about now?',
 ];
+
+const gameOver = (seed: number) => reduce(reduce(initialState(seed), yes), { type: 'tick', dt: 100 });
+
+/** Answers no `times` times and returns the texts shown after each no, and the last state. */
+function sayNo(s: GameState, times: number) {
+  const shown: (string | null)[] = [];
+  for (let i = 0; i < times; i++) {
+    s = reduce(s, no);
+    shown.push(questionText(s));
+  }
+  return { s, shown };
+}
 
 describe('the new-game question', () => {
   it('the start card asks "Start a new game?"', () => {
@@ -31,7 +42,7 @@ describe('the new-game question', () => {
   });
 
   it('the game-over card asks "Play again?"; a yes starts a game, a no shows a playful card', () => {
-    const over = reduce(reduce(initialState(1), yes), { type: 'tick', dt: 100 });
+    const over = gameOver(1);
     expect(over.phase).toBe('over');
     expect(questionText(over)).toBe('Play again?');
     expect(reduce(over, yes).phase).toBe('playing');
@@ -40,23 +51,26 @@ describe('the new-game question', () => {
     expect(PLAYFUL).toContain(questionText(nudged));
   });
 
-  it('two hundred nos never run out, never repeat the card just shown, and show every playful card', () => {
-    let s = initialState(7);
-    const shown: (string | null)[] = [];
-    for (let i = 0; i < 200; i++) {
-      s = reduce(s, no);
-      shown.push(questionText(s));
-    }
-    expect(s.phase).toBe('start');
-    for (let i = 1; i < shown.length; i++) expect(shown[i]).not.toBe(shown[i - 1]);
-    expect(new Set(shown)).toEqual(new Set(PLAYFUL));
+  for (const [card, from, phase] of [
+    ['start', () => initialState(7), 'start'],
+    ['game-over', () => gameOver(7), 'over'],
+  ] as const) {
+    it(`two hundred nos on the ${card} card never run out, never repeat the card just shown, and show every playful card`, () => {
+      const { s, shown } = sayNo(from(), 200);
+      expect(s.phase).toBe(phase);
+      for (let i = 1; i < shown.length; i++) expect(shown[i]).not.toBe(shown[i - 1]);
+      expect(new Set(shown)).toEqual(new Set(PLAYFUL));
+    });
+  }
+
+  it('each no picks at random, not from a shuffled round: a card can come back two nos later', () => {
+    const { shown } = sayNo(initialState(7), 200);
+    const backSoon = shown.some((text, i) => i >= 2 && text === shown[i - 2]);
+    expect(backSoon).toBe(true);
   });
 
-  it('the playful cards come in random order: the same seed gives the same order, other seeds another', () => {
-    const order = (seed: number) => {
-      let s = initialState(seed);
-      return Array.from({ length: 12 }, () => questionText((s = reduce(s, no))));
-    };
+  it('the same seed gives the same order, other seeds another', () => {
+    const order = (seed: number) => sayNo(initialState(seed), 12).shown;
     expect(order(3)).toEqual(order(3));
     const orders = new Set([1, 2, 3, 4, 5].map((seed) => order(seed).join('|')));
     expect(orders.size).toBeGreaterThan(1);
@@ -67,5 +81,11 @@ describe('the new-game question', () => {
     const keys = new Set([cardKey(s)]);
     for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, no))));
     expect(keys.size).toBe(6);
+  });
+
+  it('a question card never shows a new-game text, even right after a no', () => {
+    const playing = reduce(reduce(initialState(1), no), yes);
+    expect(playing.phase).toBe('playing');
+    expect(questionText(playing)).toBeNull();
   });
 });
