@@ -13,7 +13,7 @@ export const TEXTS = {
   /** Shown after a no on the start or game-over card, one at a time, picked at random. */
   playful: [
     { text: 'Are you sure you don’t want to start a new game?', startsOn: 'no' },
-    { text: 'Really? Not even one?', startsOn: 'no' },
+    { text: 'You really don’t want even one?', startsOn: 'no' },
     { text: 'The cards are getting lonely. New game?', startsOn: 'yes' },
     { text: 'Just one quick game?', startsOn: 'yes' },
     { text: 'Your brain called. It wants a game. Start?', startsOn: 'yes' },
