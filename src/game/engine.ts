@@ -28,6 +28,8 @@ export const CONFIG = {
   },
   /** Seconds the game-over card takes no answer after it appears: taps meant for the last question must not skip it. */
   overSettle: 0.8,
+  /** Seconds a playful card takes no answer after it appears (its enter animation): a fast tap meant for the card before must not land on it. */
+  playfulSettle: 0.3,
   seconds: {
     correctStreak3: 1,
     correctStreak5: 3,
@@ -132,16 +134,22 @@ function newGame(state: GameState): GameState {
 
 /**
  * Declining the start or game-over card: a playful card at random, never the one just shown.
- * The first one after the card's own question starts on a yes, like the question did, so a player is never caught by a negated question right away.
+ * After a card that started on yes the player keeps the same gesture, so the next card may be negated; after the card's own question or a negated card, the next one starts on yes, so a negated card is never first and never follows another.
  */
 function nudge(state: GameState): GameState {
   const rng = createRng(state.rngState);
   const current = state.nudge?.index;
+  const afterYesCard = current !== undefined && TEXTS.playful[current].startsOn === 'yes';
   const candidates = TEXTS.playful
     .map((card, index) => ({ card, index }))
-    .filter(({ card, index }) => (current === undefined ? card.startsOn === 'yes' : index !== current));
+    .filter(({ card, index }) => index !== current && (afterYesCard || card.startsOn === 'yes'));
   const { index } = rng.pick(candidates);
-  return { ...state, nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 }, rngState: rng.state };
+  return {
+    ...state,
+    nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 },
+    settle: CONFIG.playfulSettle,
+    rngState: rng.state,
+  };
 }
 
 /** The answer that starts a game on the start or game-over card: yes on its own question, and each playful card's own. */
