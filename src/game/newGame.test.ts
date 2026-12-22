@@ -4,26 +4,42 @@ import { cardKey, initialState, questionText, reduce, type Action, type GameStat
 const yes: Action = { type: 'answer', yes: true };
 const no: Action = { type: 'answer', yes: false };
 
-/** The playful card texts, written out here so a change of wording is a deliberate change of this spec. */
-const PLAYFUL = [
-  'Are you sure you don’t want to start a new game?',
-  'Really? Not even one?',
-  'The cards are getting lonely. New game?',
-  'Just one quick game?',
-  'Your brain called. It wants a game. Start?',
-  'Fine. But how about now?',
-];
+/** The playful cards, written out here so a change of wording is a deliberate change of this spec, with the answer that starts a game on each. */
+const PLAYFUL: Record<string, 'yes' | 'no'> = {
+  'Are you sure you don’t want to start a new game?': 'no',
+  'Really? Not even one?': 'no',
+  'The cards are getting lonely. New game?': 'yes',
+  'Just one quick game?': 'yes',
+  'Your brain called. It wants a game. Start?': 'yes',
+  'Fine. But how about now?': 'yes',
+};
+const TEXTS = Object.keys(PLAYFUL);
+const STARTS_ON_YES = TEXTS.filter((t) => PLAYFUL[t] === 'yes');
 
 const gameOver = (seed: number) => reduce(reduce(initialState(seed), yes), { type: 'tick', dt: 100 });
 
-/** Answers no `times` times and returns the texts shown after each no, and the last state. */
-function sayNo(s: GameState, times: number) {
+/** The answer that does not start a game on the card shown: no on the card's own question, and per card on a playful one. */
+function decline(s: GameState): Action {
+  const text = questionText(s);
+  const startsOn = text !== null && text in PLAYFUL ? PLAYFUL[text] : 'yes';
+  return startsOn === 'yes' ? no : yes;
+}
+
+/** Declines `times` times and returns the texts shown after each, and the last state. */
+function keepDeclining(s: GameState, times: number) {
   const shown: (string | null)[] = [];
   for (let i = 0; i < times; i++) {
-    s = reduce(s, no);
+    s = reduce(s, decline(s));
     shown.push(questionText(s));
   }
   return { s, shown };
+}
+
+/** Declines until the card shows `text`. */
+function declineUntil(s: GameState, text: string): GameState {
+  for (let i = 0; i < 500 && questionText(s) !== text; i++) s = reduce(s, decline(s));
+  expect(questionText(s)).toBe(text);
+  return s;
 }
 
 describe('the new-game question', () => {
@@ -38,7 +54,7 @@ describe('the new-game question', () => {
   it('a no on the start card keeps the player there and shows a playful card', () => {
     const s = reduce(initialState(1), no);
     expect(s.phase).toBe('start');
-    expect(PLAYFUL).toContain(questionText(s));
+    expect(TEXTS).toContain(questionText(s));
   });
 
   it('the game-over card asks "Play again?"; a yes starts a game, a no shows a playful card', () => {
@@ -48,44 +64,67 @@ describe('the new-game question', () => {
     expect(reduce(over, yes).phase).toBe('playing');
     const nudged = reduce(over, no);
     expect(nudged.phase).toBe('over');
-    expect(PLAYFUL).toContain(questionText(nudged));
+    expect(TEXTS).toContain(questionText(nudged));
   });
 
   for (const [card, from, phase] of [
     ['start', () => initialState(7), 'start'],
     ['game-over', () => gameOver(7), 'over'],
   ] as const) {
-    it(`two hundred nos on the ${card} card never run out, never repeat the card just shown, and show every playful card`, () => {
-      const { s, shown } = sayNo(from(), 200);
+    it(`a no on "Are you sure you don’t want to start a new game?" on the ${card} card starts a game; a yes brings another playful card`, () => {
+      const asked = declineUntil(from(), 'Are you sure you don’t want to start a new game?');
+      expect(reduce(asked, no).phase).toBe('playing');
+      const nudged = reduce(asked, yes);
+      expect(nudged.phase).toBe(phase);
+      expect(TEXTS).toContain(questionText(nudged));
+    });
+
+    it(`on the ${card} card each playful card starts a game on its own answer: no on a negated question, yes on the others`, () => {
+      for (const text of TEXTS) {
+        const asked = declineUntil(from(), text);
+        expect(reduce(asked, PLAYFUL[text] === 'yes' ? yes : no).phase).toBe('playing');
+      }
+    });
+
+    it(`the first playful card after the ${card} card's own question always starts on a yes`, () => {
+      for (let seed = 0; seed < 300; seed++) {
+        const own = card === 'start' ? initialState(seed) : gameOver(seed);
+        const first = questionText(reduce(own, no));
+        expect(STARTS_ON_YES).toContain(first);
+      }
+    });
+
+    it(`two hundred declines on the ${card} card never run out, never repeat the card just shown, and show every playful card`, () => {
+      const { s, shown } = keepDeclining(from(), 200);
       expect(s.phase).toBe(phase);
       for (let i = 1; i < shown.length; i++) expect(shown[i]).not.toBe(shown[i - 1]);
-      expect(new Set(shown)).toEqual(new Set(PLAYFUL));
+      expect(new Set(shown)).toEqual(new Set(TEXTS));
     });
   }
 
-  it('each no picks at random, not from a shuffled round: some six nos in a row show a card twice', () => {
-    const { shown } = sayNo(initialState(7), 198);
-    const rounds = Array.from({ length: shown.length / PLAYFUL.length }, (_, r) =>
-      shown.slice(r * PLAYFUL.length, (r + 1) * PLAYFUL.length),
+  it('each no picks at random, not from a shuffled round: some six cards in a row show one twice', () => {
+    const { shown } = keepDeclining(initialState(7), 198);
+    const rounds = Array.from({ length: shown.length / TEXTS.length }, (_, r) =>
+      shown.slice(r * TEXTS.length, (r + 1) * TEXTS.length),
     );
     expect(rounds.some((round) => new Set(round).size < round.length)).toBe(true);
   });
 
   it('the same seed gives the same order, other seeds another', () => {
-    const order = (seed: number) => sayNo(initialState(seed), 12).shown;
+    const order = (seed: number) => keepDeclining(initialState(seed), 12).shown;
     expect(order(3)).toEqual(order(3));
     const orders = new Set([1, 2, 3, 4, 5].map((seed) => order(seed).join('|')));
     expect(orders.size).toBeGreaterThan(1);
   });
 
-  it('every no brings a new card, so it enters like a question card', () => {
+  it('every playful card is a new card, so it enters like a question card', () => {
     let s = initialState(1);
     const keys = new Set([cardKey(s)]);
-    for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, no))));
+    for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, decline(s)))));
     expect(keys.size).toBe(6);
   });
 
-  it('a question card never shows a new-game text, even right after a no', () => {
+  it('a question card never shows a new-game text, even right after a playful card', () => {
     const playing = reduce(reduce(initialState(1), no), yes);
     expect(playing.phase).toBe('playing');
     expect(questionText(playing)).toBeNull();
