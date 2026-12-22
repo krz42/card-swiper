@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { CONFIG, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
+import { CONFIG, cardKey, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
 import { CardFace } from './ui/CardFace';
 import { SwipeCard } from './ui/SwipeCard';
 import { loadBest, saveBest } from './storage';
@@ -156,7 +156,7 @@ export default function App() {
             </div>
           ))}
           <SwipeCard
-            key={`${state.phase}-${state.card.id}`}
+            key={cardKey(state)}
             className={`enter ${state.phase === 'paused' ? 'is-paused' : ''}`}
             testId="card"
             onSwipe={swipe}
