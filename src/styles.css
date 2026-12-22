@@ -267,11 +267,6 @@ button {
   gap: 14px;
 }
 
-.face h1 {
-  margin: 0;
-  font-size: 32px;
-}
-
 .face h2 {
   margin: 0;
   font-size: 30px;
@@ -301,15 +296,12 @@ button {
   font-size: 14px;
 }
 
-.rules b {
-  color: var(--ink);
-}
-
-.cta {
+/* The question at the end of the game-over card (or a playful card after a no). */
+.ask {
   margin: 8px 0 0;
-  font-weight: 700;
-  color: var(--yes);
-  animation: nudge 1.6s ease-in-out infinite;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
 }
 
 .face-over .final-score {
@@ -496,17 +488,10 @@ button {
   }
 }
 
-@keyframes nudge {
-  50% {
-    transform: translateX(6px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .card,
   .card.enter,
-  .banner,
-  .cta {
+  .banner {
     animation: none;
     transition: none;
   }

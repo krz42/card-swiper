@@ -1,18 +1,13 @@
-import type { GameState } from '../game/engine';
+import { questionText, type GameState } from '../game/engine';
 
 export function CardFace({ state }: { state: GameState }) {
   switch (state.phase) {
     case 'start':
       return (
         <div className="face face-start">
-          <h1>Card Swiper</h1>
-          <p className="rules">
-            Answer each card before the clock runs out.
-            <br />
-            <b>Yes</b> → swipe right · <b>No</b> ← swipe left
-          </p>
-          <p className="rules small">Streaks add time. Reach 30 s and answer once more to win.</p>
-          <p className="cta">Swipe right to start</p>
+          <div className="statement" data-testid="question">
+            {questionText(state)}
+          </div>
         </div>
       );
     case 'paused':
@@ -34,7 +29,9 @@ export function CardFace({ state }: { state: GameState }) {
             {win ? `including ${state.winBonus} win bonus` : `${state.correctTotal} right · ${state.wrongTotal} wrong`}
           </p>
           <p className="rules">{state.newBest ? 'New best score!' : `Best: ${state.best}`}</p>
-          <p className="cta">Swipe right to play again</p>
+          <p className="ask" data-testid="question">
+            {questionText(state)}
+          </p>
         </div>
       );
     }
