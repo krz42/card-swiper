@@ -244,8 +244,8 @@ function answer(state: GameState, yes: boolean): GameState {
 export function reduce(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'answer':
+      if (!canAnswer(state)) return state;
       if (state.phase === 'start' || state.phase === 'over') return action.yes ? newGame(state) : nudge(state);
-      if (state.phase !== 'playing') return state;
       return answer(state, action.yes);
 
     case 'tick': {
@@ -265,6 +265,11 @@ export function reduce(state: GameState, action: Action): GameState {
     case 'restart':
       return newGame(state);
   }
+}
+
+/** True when the card on the table takes a yes or a no: every card except while the game is paused. */
+export function canAnswer(state: GameState): boolean {
+  return state.phase !== 'paused';
 }
 
 /** The question the start or game-over card shows (a playful card after a no); null on the other cards. */

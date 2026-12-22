@@ -14,7 +14,7 @@ export function CardFace({ state }: { state: GameState }) {
       return (
         <div className="face face-paused">
           <h2>Paused</h2>
-          <p className="rules small">You get a new card when you resume.</p>
+          <p className="note small">You get a new card when you resume.</p>
         </div>
       );
     case 'over': {
@@ -25,10 +25,10 @@ export function CardFace({ state }: { state: GameState }) {
           <div className="final-score" data-testid="final-score">
             {state.score}
           </div>
-          <p className="rules small">
+          <p className="note small">
             {win ? `including ${state.winBonus} win bonus` : `${state.correctTotal} right · ${state.wrongTotal} wrong`}
           </p>
-          <p className="rules">{state.newBest ? 'New best score!' : `Best: ${state.best}`}</p>
+          <p className="note">{state.newBest ? 'New best score!' : `Best: ${state.best}`}</p>
           <p className="ask" data-testid="question">
             {questionText(state)}
           </p>

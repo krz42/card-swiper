@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { CONFIG, cardKey, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
+import { CONFIG, canAnswer, cardKey, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
 import { CardFace } from './ui/CardFace';
 import { SwipeCard } from './ui/SwipeCard';
 import { loadBest, saveBest } from './storage';
@@ -53,7 +53,7 @@ export default function App() {
 
   const swipe = useCallback((yes: boolean, x = 0, y = 0) => {
     const s = stateRef.current;
-    if (s.phase === 'paused') return;
+    if (!canAnswer(s)) return;
     setGhosts((g) => [...g.slice(-3), { key: ++ghostKey.current, state: s, yes, x, y }]);
     dispatch({ type: 'answer', yes });
   }, []);
@@ -92,8 +92,7 @@ export default function App() {
 
   const playing = state.phase === 'playing';
   const inGame = playing || state.phase === 'paused';
-  /** Every card is answered yes or no, except while the game is paused. */
-  const canAnswer = state.phase !== 'paused';
+  const answerable = canAnswer(state);
   const share = state.timeLeft / state.roundTime;
   const ev = state.lastEvent;
 
@@ -161,7 +160,7 @@ export default function App() {
             className={`enter ${state.phase === 'paused' ? 'is-paused' : ''}`}
             testId="card"
             onSwipe={swipe}
-            disabled={state.phase === 'paused'}
+            disabled={!answerable}
           >
             <CardFace state={state} />
           </SwipeCard>
@@ -188,7 +187,7 @@ export default function App() {
       </main>
 
       <footer className="controls">
-        <button className="answer no" onClick={() => swipe(false)} disabled={!canAnswer} aria-label="No">
+        <button className="answer no" onClick={() => swipe(false)} disabled={!answerable} aria-label="No">
           ← NO
         </button>
         <div className="small-buttons">
@@ -200,7 +199,7 @@ export default function App() {
         <button
           className="answer yes"
           onClick={() => swipe(true)}
-          disabled={!canAnswer}
+          disabled={!answerable}
           aria-label="Yes"
         >
           YES →

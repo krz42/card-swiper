@@ -184,6 +184,8 @@ button {
   position: relative;
   width: var(--card-w);
   height: var(--card-h);
+  /* Card faces size their tallest parts by the card's height (cqh), so a short screen shrinks them instead of overflowing. */
+  container-type: size;
 }
 
 .card {
@@ -264,7 +266,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: clamp(8px, 3.2cqh, 14px);
 }
 
 .face h2 {
@@ -285,18 +287,18 @@ button {
   color: var(--muted);
 }
 
-.rules {
+.note {
   margin: 0;
   font-size: 16px;
   line-height: 1.45;
   color: var(--muted);
 }
 
-.rules.small {
+.note.small {
   font-size: 14px;
 }
 
-/* The question at the end of the game-over card (or a playful card after a no). */
+/* The question at the end of the game-over card, and a playful card there after a no. On the start card the question is the whole face and uses .statement, like a question card. */
 .ask {
   margin: 8px 0 0;
   font-size: 22px;
@@ -305,7 +307,7 @@ button {
 }
 
 .face-over .final-score {
-  font-size: 72px;
+  font-size: clamp(48px, 16.5cqh, 72px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;

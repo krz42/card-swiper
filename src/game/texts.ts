@@ -1,4 +1,4 @@
-// Every text on the start and game-over cards, in one place, so the texts can be translated in one place.
+// The questions on the start and game-over cards and the playful cards, in one place, so they can be translated in one place.
 // Plain data: the engine reads it (questionText in engine.ts); this module imports nothing.
 
 export const TEXTS = {
