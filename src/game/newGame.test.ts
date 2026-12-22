@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, reduce, type Action } from './engine';
+import { cardKey, initialState, reduce, type Action } from './engine';
 import { questionText } from './texts';
 
 const yes: Action = { type: 'answer', yes: true };
@@ -38,5 +38,34 @@ describe('the new-game question', () => {
     const nudged = reduce(over, no);
     expect(nudged.phase).toBe('over');
     expect(PLAYFUL).toContain(questionText(nudged));
+  });
+
+  it('two hundred nos never run out, never repeat the card just shown, and show every playful card', () => {
+    let s = initialState(7);
+    const shown: (string | null)[] = [];
+    for (let i = 0; i < 200; i++) {
+      s = reduce(s, no);
+      shown.push(questionText(s));
+    }
+    expect(s.phase).toBe('start');
+    for (let i = 1; i < shown.length; i++) expect(shown[i]).not.toBe(shown[i - 1]);
+    expect(new Set(shown)).toEqual(new Set(PLAYFUL));
+  });
+
+  it('the playful cards come in random order: the same seed gives the same order, other seeds another', () => {
+    const order = (seed: number) => {
+      let s = initialState(seed);
+      return Array.from({ length: 12 }, () => questionText((s = reduce(s, no))));
+    };
+    expect(order(3)).toEqual(order(3));
+    const orders = new Set([1, 2, 3, 4, 5].map((seed) => order(seed).join('|')));
+    expect(orders.size).toBeGreaterThan(1);
+  });
+
+  it('every no brings a new card, so it enters like a question card', () => {
+    let s = initialState(1);
+    const keys = new Set([cardKey(s)]);
+    for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, no))));
+    expect(keys.size).toBe(6);
   });
 });
