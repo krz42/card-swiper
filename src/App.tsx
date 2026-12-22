@@ -52,11 +52,13 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, []);
 
-  const swipe = useCallback((yes: boolean, x = 0, y = 0) => {
+  /** Answers the card on the table; false when it cannot take an answer now (paused, settling), so a dragged card springs back. */
+  const swipe = useCallback((yes: boolean, x = 0, y = 0): boolean => {
     const s = stateRef.current;
-    if (!canAnswer(s)) return;
+    if (!canAnswer(s)) return false;
     setGhosts((g) => [...g.slice(-3), { key: ++ghostKey.current, state: s, yes, x, y }]);
     dispatch({ type: 'answer', yes });
+    return true;
   }, []);
 
   const togglePause = useCallback(() => {
@@ -161,7 +163,7 @@ export default function App() {
             className={`enter ${state.phase === 'paused' ? 'is-paused' : ''}`}
             testId="card"
             onSwipe={swipe}
-            disabled={!answerable}
+            disabled={state.phase === 'paused'}
           >
             <CardFace state={state} />
           </SwipeCard>
