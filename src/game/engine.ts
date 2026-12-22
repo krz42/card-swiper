@@ -26,6 +26,8 @@ export const CONFIG = {
     win: 100,
     winPerSecondLeft: 10,
   },
+  /** Seconds the game-over card takes no answer after it appears: taps meant for the last question must not skip it. */
+  overSettle: 0.8,
   seconds: {
     correctStreak3: 1,
     correctStreak5: 3,
@@ -71,6 +73,8 @@ export interface GameState {
   newBest: boolean;
   /** The playful card shown on the start or game-over card after the player declined: its index in TEXTS.playful, and a count that grows with each one so each is a new card. Null: the card's own question. */
   nudge: { index: number; seq: number } | null;
+  /** Seconds before the card on the table takes answers (the game-over card, CONFIG.overSettle); 0 otherwise. */
+  settle: number;
   rngState: number;
   nextCardId: number;
 }
@@ -109,6 +113,7 @@ export function initialState(seed: number, best = 0): GameState {
     winBonus: 0,
     newBest: false,
     nudge: null,
+    settle: 0,
     rngState: seed >>> 0,
     nextCardId: 1,
   };
@@ -151,6 +156,7 @@ function endGame(state: GameState, reason: EndReason): GameState {
     endReason: reason,
     best: Math.max(state.best, state.score),
     newBest: state.score > state.best,
+    settle: CONFIG.overSettle,
   };
 }
 
@@ -261,7 +267,13 @@ export function reduce(state: GameState, action: Action): GameState {
       return answer(state, action.yes);
 
     case 'tick': {
-      if (state.phase !== 'playing' || action.dt <= 0) return state;
+      if (action.dt <= 0) return state;
+      if (state.settle > 0) {
+        // Snap a float remainder of summed frame times (0.8 - 0.7 - 0.1 > 0) to zero.
+        const settle = state.settle - action.dt;
+        return { ...state, settle: settle < 1e-9 ? 0 : settle };
+      }
+      if (state.phase !== 'playing') return state;
       const timeLeft = state.timeLeft - action.dt;
       const next = { ...state, timeLeft: Math.max(0, timeLeft), elapsed: state.elapsed + action.dt };
       return timeLeft <= 0 ? endGame(next, 'timeout') : next;
@@ -279,9 +291,14 @@ export function reduce(state: GameState, action: Action): GameState {
   }
 }
 
-/** True when the card on the table takes a yes or a no: every card except while the game is paused. */
+/** True when the card on the table takes a yes or a no: every card, except while the game is paused and while a card settles. */
 export function canAnswer(state: GameState): boolean {
-  return state.phase !== 'paused';
+  return state.phase !== 'paused' && state.settle === 0;
+}
+
+/** True while the clock must keep ticking: a game is running or a card is settling. */
+export function needsClock(state: GameState): boolean {
+  return state.phase === 'playing' || state.settle > 0;
 }
 
 /** The question the start or game-over card shows (a playful card after a no); null on the other cards. */

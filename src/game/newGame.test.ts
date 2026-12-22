@@ -18,8 +18,10 @@ const TEXTS = Object.keys(PLAYFUL);
 const STARTS_ON_YES = TEXTS.filter((t) => PLAYFUL[t] === 'yes');
 
 /** The game-over card once it has settled and takes answers (0.8 s after it appeared). */
-const gameOver = (seed: number) =>
-  [{ type: 'tick', dt: 100 }, { type: 'tick', dt: 0.8 }].reduce(reduce, reduce(initialState(seed), yes) as GameState) as GameState;
+const gameOver = (seed: number) => {
+  const over = reduce(reduce(initialState(seed), yes), { type: 'tick', dt: 100 });
+  return reduce(over, { type: 'tick', dt: 0.8 });
+};
 
 /** The answer that does not start a game on the card shown: no on the card's own question, and per card on a playful one. */
 function decline(s: GameState): Action {

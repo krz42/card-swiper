@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { CONFIG, canAnswer, cardKey, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
+import { CONFIG, canAnswer, cardKey, initialState, isLastChance, isWinNext, needsClock, reduce, type GameState } from './game/engine';
 import { CardFace } from './ui/CardFace';
 import { SwipeCard } from './ui/SwipeCard';
 import { loadBest, saveBest } from './storage';
@@ -31,9 +31,10 @@ export default function App() {
   // Save the best score whenever it grows.
   useEffect(() => saveBest(state.best), [state.best]);
 
-  // The clock: feed real time into the reducer while a game is running.
+  // The clock: feed real time into the reducer while the engine needs it (a running game, a settling card).
+  const clockOn = needsClock(state);
   useEffect(() => {
-    if (state.phase !== 'playing') return;
+    if (!clockOn) return;
     let last = performance.now();
     let frame = requestAnimationFrame(function loop(now) {
       const dt = Math.min(0.25, (now - last) / 1000);
@@ -42,7 +43,7 @@ export default function App() {
       frame = requestAnimationFrame(loop);
     });
     return () => cancelAnimationFrame(frame);
-  }, [state.phase]);
+  }, [clockOn]);
 
   // Leaving the tab pauses the game.
   useEffect(() => {
