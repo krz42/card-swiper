@@ -184,6 +184,8 @@ button {
   position: relative;
   width: var(--card-w);
   height: var(--card-h);
+  /* Card faces size their tallest parts by the card's height (cqh), so a short screen shrinks them instead of overflowing. */
+  container-type: size;
 }
 
 .card {
@@ -264,12 +266,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-}
-
-.face h1 {
-  margin: 0;
-  font-size: 32px;
+  gap: clamp(8px, 3.2cqh, 14px);
 }
 
 .face h2 {
@@ -285,35 +282,37 @@ button {
   word-spacing: 0.05em;
 }
 
+/* The start card's question (or a playful card): it can run to five lines, so it follows the card's width and height, not the screen's. */
+.face-start .statement {
+  font-size: clamp(22px, min(11.6cqw, 10cqh), 44px);
+}
+
 .prompt {
   font-size: 20px;
   color: var(--muted);
 }
 
-.rules {
+.note {
   margin: 0;
   font-size: 16px;
   line-height: 1.45;
   color: var(--muted);
 }
 
-.rules.small {
+.note.small {
   font-size: 14px;
 }
 
-.rules b {
-  color: var(--ink);
-}
-
-.cta {
+/* The question at the end of the game-over card, and a playful card there after a no. On the start card the question is the whole face and uses .statement, like a question card. */
+.ask {
   margin: 8px 0 0;
-  font-weight: 700;
-  color: var(--yes);
-  animation: nudge 1.6s ease-in-out infinite;
+  font-size: clamp(16px, 6.5cqh, 22px);
+  font-weight: 800;
+  line-height: 1.25;
 }
 
 .face-over .final-score {
-  font-size: 72px;
+  font-size: clamp(48px, 16.5cqh, 72px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -404,11 +403,12 @@ button {
   transition: transform 0.1s, opacity 0.2s;
 }
 
-.answer:active:not(:disabled) {
+.answer:active:not([aria-disabled='true']) {
   transform: scale(0.96);
 }
 
-.answer:disabled {
+/* The answer buttons are never `disabled` (that would drop keyboard focus); a press while the card cannot take it is ignored. They look off only while paused: a card settling for a moment does not flicker them. */
+.phase-paused .answer {
   opacity: 0.35;
   cursor: default;
 }
@@ -496,17 +496,10 @@ button {
   }
 }
 
-@keyframes nudge {
-  50% {
-    transform: translateX(6px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .card,
   .card.enter,
-  .banner,
-  .cta {
+  .banner {
     animation: none;
     transition: none;
   }

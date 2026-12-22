@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { CONFIG, initialState, isLastChance, isWinNext, reduce, type GameState } from './game/engine';
+import { CONFIG, canAnswer, cardKey, initialState, isLastChance, isWinNext, needsClock, reduce, type GameState } from './game/engine';
 import { CardFace } from './ui/CardFace';
 import { SwipeCard } from './ui/SwipeCard';
 import { loadBest, saveBest } from './storage';
@@ -31,9 +31,10 @@ export default function App() {
   // Save the best score whenever it grows.
   useEffect(() => saveBest(state.best), [state.best]);
 
-  // The clock: feed real time into the reducer while a game is running.
+  // The clock: feed real time into the reducer while the engine needs it (a running game, a settling card).
+  const clockOn = needsClock(state);
   useEffect(() => {
-    if (state.phase !== 'playing') return;
+    if (!clockOn) return;
     let last = performance.now();
     let frame = requestAnimationFrame(function loop(now) {
       const dt = Math.min(0.25, (now - last) / 1000);
@@ -42,7 +43,7 @@ export default function App() {
       frame = requestAnimationFrame(loop);
     });
     return () => cancelAnimationFrame(frame);
-  }, [state.phase]);
+  }, [clockOn]);
 
   // Leaving the tab pauses the game.
   useEffect(() => {
@@ -51,12 +52,13 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onHide);
   }, []);
 
-  const swipe = useCallback((yes: boolean, x = 0, y = 0) => {
+  /** Answers the card on the table; false when it cannot take an answer now (paused, settling), so a dragged card springs back. */
+  const swipe = useCallback((yes: boolean, x = 0, y = 0): boolean => {
     const s = stateRef.current;
-    if (s.phase === 'paused') return;
-    if (s.phase === 'over' && !yes) return;
+    if (!canAnswer(s)) return false;
     setGhosts((g) => [...g.slice(-3), { key: ++ghostKey.current, state: s, yes, x, y }]);
     dispatch({ type: 'answer', yes });
+    return true;
   }, []);
 
   const togglePause = useCallback(() => {
@@ -93,6 +95,7 @@ export default function App() {
 
   const playing = state.phase === 'playing';
   const inGame = playing || state.phase === 'paused';
+  const answerable = canAnswer(state);
   const share = state.timeLeft / state.roundTime;
   const ev = state.lastEvent;
 
@@ -156,11 +159,10 @@ export default function App() {
             </div>
           ))}
           <SwipeCard
-            key={`${state.phase}-${state.card.id}`}
+            key={cardKey(state)}
             className={`enter ${state.phase === 'paused' ? 'is-paused' : ''}`}
             testId="card"
             onSwipe={swipe}
-            allowLeft={state.phase !== 'over'}
             disabled={state.phase === 'paused'}
           >
             <CardFace state={state} />
@@ -188,7 +190,7 @@ export default function App() {
       </main>
 
       <footer className="controls">
-        <button className="answer no" onClick={() => swipe(false)} disabled={!playing} aria-label="No">
+        <button className="answer no" onClick={() => swipe(false)} aria-disabled={!answerable} aria-label="No">
           ← NO
         </button>
         <div className="small-buttons">
@@ -200,7 +202,7 @@ export default function App() {
         <button
           className="answer yes"
           onClick={() => swipe(true)}
-          disabled={state.phase === 'paused'}
+          aria-disabled={!answerable}
           aria-label="Yes"
         >
           YES →
