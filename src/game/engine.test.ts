@@ -105,7 +105,7 @@ describe('engine', () => {
     let s = play(answerRight(started(), 3), { type: 'tick', dt: 100 });
     const best = s.best;
     expect(best).toBe(14);
-    s = play(s, { type: 'answer', yes: true });
+    s = play(s, { type: 'tick', dt: CONFIG.overSettle }, { type: 'answer', yes: true });
     expect(s.phase).toBe('playing');
     expect(s.score).toBe(0);
     s = play(s, { type: 'tick', dt: 100 });

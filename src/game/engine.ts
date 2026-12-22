@@ -26,6 +26,10 @@ export const CONFIG = {
     win: 100,
     winPerSecondLeft: 10,
   },
+  /** Seconds the game-over card takes no answer after it appears: taps meant for the last question must not skip it. */
+  overSettle: 0.8,
+  /** Seconds a playful card takes no answer after it appears (its enter animation): a fast tap meant for the card before must not land on it. */
+  playfulSettle: 0.3,
   seconds: {
     correctStreak3: 1,
     correctStreak5: 3,
@@ -69,8 +73,10 @@ export interface GameState {
   winBonus: number;
   /** The game that just ended beat the previous best score. */
   newBest: boolean;
-  /** The playful card shown on the start or game-over card after a no: its index in TEXTS.playful, and a count that grows with every no so each one is a new card. Null: the card's own question. */
+  /** The playful card shown on the start or game-over card after the player declined: its index in TEXTS.playful, and a count that grows with each one so each is a new card. Null: the card's own question. */
   nudge: { index: number; seq: number } | null;
+  /** Seconds before the card on the table takes answers (the game-over card, CONFIG.overSettle); 0 otherwise. */
+  settle: number;
   rngState: number;
   nextCardId: number;
 }
@@ -109,6 +115,7 @@ export function initialState(seed: number, best = 0): GameState {
     winBonus: 0,
     newBest: false,
     nudge: null,
+    settle: 0,
     rngState: seed >>> 0,
     nextCardId: 1,
   };
@@ -125,13 +132,29 @@ function newGame(state: GameState): GameState {
   return withNewCard({ ...fresh, phase: 'playing', nextCardId: state.nextCardId });
 }
 
-/** A no on the start or game-over card: a playful card at random, never the one just shown. */
+/**
+ * Declining the start or game-over card: a playful card at random, never the one just shown.
+ * After a card that started on yes the player keeps the same gesture, so the next card may be negated; after the card's own question or a negated card, the next one starts on yes, so a negated card is never first and never follows another.
+ */
 function nudge(state: GameState): GameState {
   const rng = createRng(state.rngState);
   const current = state.nudge?.index;
-  let index = rng.int(0, TEXTS.playful.length - (current === undefined ? 1 : 2));
-  if (current !== undefined && index >= current) index++;
-  return { ...state, nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 }, rngState: rng.state };
+  const afterYesCard = current !== undefined && TEXTS.playful[current].startsOn === 'yes';
+  const candidates = TEXTS.playful
+    .map((card, index) => ({ card, index }))
+    .filter(({ card, index }) => index !== current && (afterYesCard || card.startsOn === 'yes'));
+  const { index } = rng.pick(candidates);
+  return {
+    ...state,
+    nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 },
+    settle: CONFIG.playfulSettle,
+    rngState: rng.state,
+  };
+}
+
+/** The answer that starts a game on the start or game-over card: yes on its own question, and each playful card's own. */
+function startsOnYes(state: GameState): boolean {
+  return state.nudge ? TEXTS.playful[state.nudge.index].startsOn === 'yes' : true;
 }
 
 function endGame(state: GameState, reason: EndReason): GameState {
@@ -141,6 +164,7 @@ function endGame(state: GameState, reason: EndReason): GameState {
     endReason: reason,
     best: Math.max(state.best, state.score),
     newBest: state.score > state.best,
+    settle: CONFIG.overSettle,
   };
 }
 
@@ -244,12 +268,20 @@ function answer(state: GameState, yes: boolean): GameState {
 export function reduce(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'answer':
-      if (state.phase === 'start' || state.phase === 'over') return action.yes ? newGame(state) : nudge(state);
-      if (state.phase !== 'playing') return state;
+      if (!canAnswer(state)) return state;
+      if (state.phase === 'start' || state.phase === 'over') {
+        return action.yes === startsOnYes(state) ? newGame(state) : nudge(state);
+      }
       return answer(state, action.yes);
 
     case 'tick': {
-      if (state.phase !== 'playing' || action.dt <= 0) return state;
+      if (action.dt <= 0) return state;
+      if (state.settle > 0) {
+        // Snap a float remainder of summed frame times (0.8 - 0.7 - 0.1 > 0) to zero.
+        const settle = state.settle - action.dt;
+        return { ...state, settle: settle < 1e-9 ? 0 : settle };
+      }
+      if (state.phase !== 'playing') return state;
       const timeLeft = state.timeLeft - action.dt;
       const next = { ...state, timeLeft: Math.max(0, timeLeft), elapsed: state.elapsed + action.dt };
       return timeLeft <= 0 ? endGame(next, 'timeout') : next;
@@ -267,10 +299,20 @@ export function reduce(state: GameState, action: Action): GameState {
   }
 }
 
+/** True when the card on the table takes a yes or a no: every card, except while the game is paused and while a card settles. */
+export function canAnswer(state: GameState): boolean {
+  return state.phase !== 'paused' && state.settle === 0;
+}
+
+/** True while the clock must keep ticking: a game is running or a card is settling. */
+export function needsClock(state: GameState): boolean {
+  return state.phase === 'playing' || state.settle > 0;
+}
+
 /** The question the start or game-over card shows (a playful card after a no); null on the other cards. */
 export function questionText(state: GameState): string | null {
   if (state.phase !== 'start' && state.phase !== 'over') return null;
-  if (state.nudge) return TEXTS.playful[state.nudge.index];
+  if (state.nudge) return TEXTS.playful[state.nudge.index].text;
   return state.phase === 'start' ? TEXTS.newGame : TEXTS.playAgain;
 }
 

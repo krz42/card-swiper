@@ -8,9 +8,9 @@ const FLICK_MIN = 30;
 
 interface Props {
   children: ReactNode;
-  onSwipe: (yes: boolean, x: number, y: number) => void;
-  allowLeft?: boolean;
-  allowRight?: boolean;
+  /** Returns false when the answer was not taken; the card then springs back. */
+  onSwipe: (yes: boolean, x: number, y: number) => boolean;
+  /** No drag at all (the paused card, covered by the pause screen). */
   disabled?: boolean;
   className?: string;
   testId?: string;
@@ -29,8 +29,6 @@ interface Drag {
 export function SwipeCard({
   children,
   onSwipe,
-  allowLeft = true,
-  allowRight = true,
   disabled = false,
   className = '',
   testId,
@@ -74,12 +72,8 @@ export function SwipeCard({
     const speed = (d.x - first.x) / dt;
     const far = Math.abs(d.x) > THRESHOLD;
     const flick = Math.abs(speed) > FLICK_SPEED && Math.abs(d.x) > FLICK_MIN && Math.sign(speed) === Math.sign(d.x);
-    const yes = d.x > 0;
-    if (!cancelled && (far || flick) && (yes ? allowRight : allowLeft)) {
-      onSwipe(yes, d.x, d.y);
-    } else {
-      setOffset({ x: 0, y: 0 });
-    }
+    const taken = !cancelled && (far || flick) && onSwipe(d.x > 0, d.x, d.y);
+    if (!taken) setOffset({ x: 0, y: 0 });
   };
 
   const lean = Math.max(-1, Math.min(1, offset.x / THRESHOLD));
@@ -97,8 +91,8 @@ export function SwipeCard({
       onPointerUp={(e) => finish(e, false)}
       onPointerCancel={(e) => finish(e, true)}
     >
-      {allowRight && <div className="stamp stamp-yes">YES</div>}
-      {allowLeft && <div className="stamp stamp-no">NO</div>}
+      <div className="stamp stamp-yes">YES</div>
+      <div className="stamp stamp-no">NO</div>
       {children}
     </div>
   );
