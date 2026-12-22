@@ -112,12 +112,6 @@ describe('engine', () => {
     expect(s.best).toBe(best);
   });
 
-  it('on the game-over card only a right swipe starts again', () => {
-    const over = play(started(), { type: 'tick', dt: 100 });
-    expect(reduce(over, { type: 'answer', yes: false })).toBe(over);
-    expect(reduce(over, { type: 'answer', yes: true }).phase).toBe('playing');
-  });
-
   it('pause stops the clock and resume shows a new card', () => {
     const s = started();
     const paused = play(s, { type: 'pause' }, { type: 'tick', dt: 5 });

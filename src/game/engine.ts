@@ -246,8 +246,7 @@ function answer(state: GameState, yes: boolean): GameState {
 export function reduce(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'answer':
-      if (state.phase === 'start') return action.yes ? newGame(state) : nudge(state);
-      if (state.phase === 'over') return action.yes ? newGame(state) : state;
+      if (state.phase === 'start' || state.phase === 'over') return action.yes ? newGame(state) : nudge(state);
       if (state.phase !== 'playing') return state;
       return answer(state, action.yes);
 

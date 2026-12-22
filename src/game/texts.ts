@@ -5,6 +5,7 @@ import type { GameState } from './engine';
 
 export const TEXTS = {
   newGame: 'Start a new game?',
+  playAgain: 'Play again?',
   /** Shown after a no on the start or game-over card, one at a time, picked at random. */
   playful: [
     'Are you sure you don’t want to start a new game?',
@@ -22,6 +23,8 @@ export function questionText(state: GameState): string | null {
   switch (state.phase) {
     case 'start':
       return TEXTS.newGame;
+    case 'over':
+      return TEXTS.playAgain;
     default:
       return null;
   }
