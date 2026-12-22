@@ -8,7 +8,7 @@ const no: Action = { type: 'answer', yes: false };
 /** The playful cards, written out here so a change of wording is a deliberate change of this spec, with the answer that starts a game on each. */
 const PLAYFUL: Record<string, 'yes' | 'no'> = {
   'Are you sure you don’t want to start a new game?': 'no',
-  'Really? Not even one?': 'no',
+  'You really don’t want even one?': 'no',
   'The cards are getting lonely. New game?': 'yes',
   'Just one quick game?': 'yes',
   'Your brain called. It wants a game. Start?': 'yes',
