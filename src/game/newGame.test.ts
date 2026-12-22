@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cardKey, initialState, questionText, reduce, type Action, type GameState } from './engine';
+import { canAnswer, cardKey, initialState, questionText, reduce, type Action, type GameState } from './engine';
+import { TEXTS as TEXTS_MODULE } from './texts';
 
 const yes: Action = { type: 'answer', yes: true };
 const no: Action = { type: 'answer', yes: false };
@@ -16,7 +17,9 @@ const PLAYFUL: Record<string, 'yes' | 'no'> = {
 const TEXTS = Object.keys(PLAYFUL);
 const STARTS_ON_YES = TEXTS.filter((t) => PLAYFUL[t] === 'yes');
 
-const gameOver = (seed: number) => reduce(reduce(initialState(seed), yes), { type: 'tick', dt: 100 });
+/** The game-over card once it has settled and takes answers (0.8 s after it appeared). */
+const gameOver = (seed: number) =>
+  [{ type: 'tick', dt: 100 }, { type: 'tick', dt: 0.8 }].reduce(reduce, reduce(initialState(seed), yes) as GameState) as GameState;
 
 /** The answer that does not start a game on the card shown: no on the card's own question, and per card on a playful one. */
 function decline(s: GameState): Action {
@@ -122,6 +125,24 @@ describe('the new-game question', () => {
     const keys = new Set([cardKey(s)]);
     for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, decline(s)))));
     expect(keys.size).toBe(6);
+  });
+
+  it('for 0.8 s after the game ends the game-over card takes no answer, so taps meant for the last question neither skip it nor start a game', () => {
+    const justOver = reduce(reduce(initialState(1), yes), { type: 'tick', dt: 100 });
+    expect(justOver.phase).toBe('over');
+    expect(canAnswer(justOver)).toBe(false);
+    expect(reduce(justOver, no)).toBe(justOver);
+    expect(reduce(justOver, yes)).toBe(justOver);
+    const almost = reduce(justOver, { type: 'tick', dt: 0.7 });
+    expect(reduce(almost, yes).phase).toBe('over');
+    const settled = reduce(almost, { type: 'tick', dt: 0.1 });
+    expect(canAnswer(settled)).toBe(true);
+    expect(reduce(settled, yes).phase).toBe('playing');
+  });
+
+  it('the playful card list always has a card that starts on yes and more than one card', () => {
+    expect(TEXTS_MODULE.playful.length).toBeGreaterThan(1);
+    expect(TEXTS_MODULE.playful.some((card) => card.startsOn === 'yes')).toBe(true);
   });
 
   it('a question card never shows a new-game text, even right after a playful card', () => {
