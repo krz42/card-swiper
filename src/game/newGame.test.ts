@@ -30,11 +30,14 @@ function decline(s: GameState): Action {
   return startsOn === 'yes' ? no : yes;
 }
 
+/** Declines the card shown, then waits 0.3 s for the next card to enter, as a player reading it would. */
+const declineAndRead = (s: GameState) => reduce(reduce(s, decline(s)), { type: 'tick', dt: 0.3 });
+
 /** Declines `times` times and returns the texts shown after each, and the last state. */
 function keepDeclining(s: GameState, times: number) {
   const shown: (string | null)[] = [];
   for (let i = 0; i < times; i++) {
-    s = reduce(s, decline(s));
+    s = declineAndRead(s);
     shown.push(questionText(s));
   }
   return { s, shown };
@@ -42,7 +45,7 @@ function keepDeclining(s: GameState, times: number) {
 
 /** Declines until the card shows `text`. */
 function declineUntil(s: GameState, text: string): GameState {
-  for (let i = 0; i < 500 && questionText(s) !== text; i++) s = reduce(s, decline(s));
+  for (let i = 0; i < 500 && questionText(s) !== text; i++) s = declineAndRead(s);
   expect(questionText(s)).toBe(text);
   return s;
 }
@@ -125,7 +128,7 @@ describe('the new-game question', () => {
   it('every playful card is a new card, so it enters like a question card', () => {
     let s = initialState(1);
     const keys = new Set([cardKey(s)]);
-    for (let i = 0; i < 5; i++) keys.add(cardKey((s = reduce(s, decline(s)))));
+    for (let i = 0; i < 5; i++) keys.add(cardKey((s = declineAndRead(s))));
     expect(keys.size).toBe(6);
   });
 
@@ -142,13 +145,33 @@ describe('the new-game question', () => {
     expect(reduce(settled, yes).phase).toBe('playing');
   });
 
+  it('a playful card takes no answer until it has entered (0.3 s), so a fast tap meant for the card before cannot land on it', () => {
+    const nudged = reduce(initialState(1), no);
+    expect(canAnswer(nudged)).toBe(false);
+    expect(reduce(nudged, no)).toBe(nudged);
+    expect(reduce(nudged, yes)).toBe(nudged);
+    const entered = reduce(nudged, { type: 'tick', dt: 0.3 });
+    expect(canAnswer(entered)).toBe(true);
+    expect(reduce(entered, decline(entered)).phase).toBe('start');
+  });
+
+  it('two no-means-start cards never come one after the other', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const { shown } = keepDeclining(initialState(seed), 200);
+      for (let i = 1; i < shown.length; i++) {
+        const pair = [PLAYFUL[shown[i - 1]!], PLAYFUL[shown[i]!]];
+        expect(pair).not.toEqual(['no', 'no']);
+      }
+    }
+  });
+
   it('the playful card list always has a card that starts on yes and more than one card', () => {
     expect(TEXTS_MODULE.playful.length).toBeGreaterThan(1);
     expect(TEXTS_MODULE.playful.some((card) => card.startsOn === 'yes')).toBe(true);
   });
 
   it('a question card never shows a new-game text, even right after a playful card', () => {
-    const playing = reduce(reduce(initialState(1), no), yes);
+    const playing = reduce(declineAndRead(initialState(1)), yes);
     expect(playing.phase).toBe('playing');
     expect(questionText(playing)).toBeNull();
   });
