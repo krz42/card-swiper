@@ -269,6 +269,11 @@ export function reduce(state: GameState, action: Action): GameState {
   }
 }
 
+/** Identity of the card on the table: a new key is a new card, which enters with its animation. */
+export function cardKey(state: GameState): string {
+  return `${state.phase}-${state.card.id}-${state.nudge?.seq ?? 0}`;
+}
+
 /** True while one more correct answer wins the game. */
 export function isWinNext(state: GameState): boolean {
   return state.phase === 'playing' && state.roundTime >= CONFIG.clock.max;
