@@ -29,4 +29,14 @@ describe('the new-game question', () => {
     expect(s.phase).toBe('start');
     expect(PLAYFUL).toContain(questionText(s));
   });
+
+  it('the game-over card asks "Play again?"; a yes starts a game, a no shows a playful card', () => {
+    const over = reduce(reduce(initialState(1), yes), { type: 'tick', dt: 100 });
+    expect(over.phase).toBe('over');
+    expect(questionText(over)).toBe('Play again?');
+    expect(reduce(over, yes).phase).toBe('playing');
+    const nudged = reduce(over, no);
+    expect(nudged.phase).toBe('over');
+    expect(PLAYFUL).toContain(questionText(nudged));
+  });
 });
