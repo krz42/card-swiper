@@ -69,7 +69,7 @@ export interface GameState {
   winBonus: number;
   /** The game that just ended beat the previous best score. */
   newBest: boolean;
-  /** The playful card shown on the start or game-over card after a no: its index in TEXTS.playful, and a count that grows with every no so each one is a new card. Null: the card's own question. */
+  /** The playful card shown on the start or game-over card after the player declined: its index in TEXTS.playful, and a count that grows with each one so each is a new card. Null: the card's own question. */
   nudge: { index: number; seq: number } | null;
   rngState: number;
   nextCardId: number;
@@ -125,13 +125,23 @@ function newGame(state: GameState): GameState {
   return withNewCard({ ...fresh, phase: 'playing', nextCardId: state.nextCardId });
 }
 
-/** A no on the start or game-over card: a playful card at random, never the one just shown. */
+/**
+ * Declining the start or game-over card: a playful card at random, never the one just shown.
+ * The first one after the card's own question starts on a yes, like the question did, so a player is never caught by a negated question right away.
+ */
 function nudge(state: GameState): GameState {
   const rng = createRng(state.rngState);
   const current = state.nudge?.index;
-  let index = rng.int(0, TEXTS.playful.length - (current === undefined ? 1 : 2));
-  if (current !== undefined && index >= current) index++;
+  const candidates = TEXTS.playful
+    .map((card, index) => ({ card, index }))
+    .filter(({ card, index }) => (current === undefined ? card.startsOn === 'yes' : index !== current));
+  const { index } = rng.pick(candidates);
   return { ...state, nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 }, rngState: rng.state };
+}
+
+/** The answer that starts a game on the start or game-over card: yes on its own question, and each playful card's own. */
+function startsOnYes(state: GameState): boolean {
+  return state.nudge ? TEXTS.playful[state.nudge.index].startsOn === 'yes' : true;
 }
 
 function endGame(state: GameState, reason: EndReason): GameState {
@@ -245,7 +255,9 @@ export function reduce(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'answer':
       if (!canAnswer(state)) return state;
-      if (state.phase === 'start' || state.phase === 'over') return action.yes ? newGame(state) : nudge(state);
+      if (state.phase === 'start' || state.phase === 'over') {
+        return action.yes === startsOnYes(state) ? newGame(state) : nudge(state);
+      }
       return answer(state, action.yes);
 
     case 'tick': {
@@ -275,7 +287,7 @@ export function canAnswer(state: GameState): boolean {
 /** The question the start or game-over card shows (a playful card after a no); null on the other cards. */
 export function questionText(state: GameState): string | null {
   if (state.phase !== 'start' && state.phase !== 'over') return null;
-  if (state.nudge) return TEXTS.playful[state.nudge.index];
+  if (state.nudge) return TEXTS.playful[state.nudge.index].text;
   return state.phase === 'start' ? TEXTS.newGame : TEXTS.playAgain;
 }
 
