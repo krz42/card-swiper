@@ -63,10 +63,12 @@ describe('the new-game question', () => {
     });
   }
 
-  it('each no picks at random, not from a shuffled round: a card can come back two nos later', () => {
-    const { shown } = sayNo(initialState(7), 200);
-    const backSoon = shown.some((text, i) => i >= 2 && text === shown[i - 2]);
-    expect(backSoon).toBe(true);
+  it('each no picks at random, not from a shuffled round: some six nos in a row show a card twice', () => {
+    const { shown } = sayNo(initialState(7), 198);
+    const rounds = Array.from({ length: shown.length / PLAYFUL.length }, (_, r) =>
+      shown.slice(r * PLAYFUL.length, (r + 1) * PLAYFUL.length),
+    );
+    expect(rounds.some((round) => new Set(round).size < round.length)).toBe(true);
   });
 
   it('the same seed gives the same order, other seeds another', () => {

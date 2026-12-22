@@ -1,7 +1,5 @@
-// Every text on the start and game-over cards lives here, and the UI reads them only from here,
-// so V2 can translate them in one place.
-
-import type { GameState } from './engine';
+// Every text on the start and game-over cards, in one place, so the texts can be translated in one place.
+// Plain data: the engine reads it (questionText in engine.ts); this module imports nothing.
 
 export const TEXTS = {
   newGame: 'Start a new game?',
@@ -16,16 +14,3 @@ export const TEXTS = {
     'Fine. But how about now?',
   ],
 } as const;
-
-/** The question the start or game-over card shows; null on the other cards. */
-export function questionText(state: GameState): string | null {
-  if (state.nudge) return TEXTS.playful[state.nudge.index];
-  switch (state.phase) {
-    case 'start':
-      return TEXTS.newGame;
-    case 'over':
-      return TEXTS.playAgain;
-    default:
-      return null;
-  }
-}

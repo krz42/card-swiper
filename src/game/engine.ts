@@ -69,10 +69,7 @@ export interface GameState {
   winBonus: number;
   /** The game that just ended beat the previous best score. */
   newBest: boolean;
-  /**
-   * The playful card shown on the start or game-over card after a no: its index in TEXTS.playful,
-   * and a count that grows with every no so each one is a new card. Null: the card's own question.
-   */
+  /** The playful card shown on the start or game-over card after a no: its index in TEXTS.playful, and a count that grows with every no so each one is a new card. Null: the card's own question. */
   nudge: { index: number; seq: number } | null;
   rngState: number;
   nextCardId: number;
@@ -268,6 +265,13 @@ export function reduce(state: GameState, action: Action): GameState {
     case 'restart':
       return newGame(state);
   }
+}
+
+/** The question the start or game-over card shows (a playful card after a no); null on the other cards. */
+export function questionText(state: GameState): string | null {
+  if (state.phase !== 'start' && state.phase !== 'over') return null;
+  if (state.nudge) return TEXTS.playful[state.nudge.index];
+  return state.phase === 'start' ? TEXTS.newGame : TEXTS.playAgain;
 }
 
 /** Identity of the card on the table: a new key is a new card, which enters with its animation. */
