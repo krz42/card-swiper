@@ -85,10 +85,11 @@ export type Action =
   | { type: 'resume' }
   | { type: 'restart' };
 
+/** Placeholder before the first question; its text comes from questionText (texts.ts). */
 const START_CARD: Question = {
   id: 0,
   kind: 'isCorrect',
-  statement: 'Swipe right to start',
+  statement: '',
   prompt: '',
   answer: true,
 };
