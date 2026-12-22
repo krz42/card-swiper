@@ -16,13 +16,13 @@ function answerWrong(s: GameState, times = 1): GameState {
 }
 
 describe('engine', () => {
-  it('starts on the start card and begins with any swipe', () => {
+  it('starts on the start card, where the clock waits and a yes begins the game', () => {
     const s = initialState(1);
     expect(s.phase).toBe('start');
     expect(reduce(s, { type: 'tick', dt: 100 }).phase).toBe('start');
-    const left = reduce(s, { type: 'answer', yes: false });
-    expect(left.phase).toBe('playing');
-    expect(left.timeLeft).toBe(CONFIG.clock.start);
+    const begun = reduce(s, { type: 'answer', yes: true });
+    expect(begun.phase).toBe('playing');
+    expect(begun.timeLeft).toBe(CONFIG.clock.start);
   });
 
   it('gives speed points: 3 when fast, 2 in the middle, 1 when slow', () => {
