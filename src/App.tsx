@@ -188,7 +188,7 @@ export default function App() {
       </main>
 
       <footer className="controls">
-        <button className="answer no" onClick={() => swipe(false)} disabled={!answerable} aria-label="No">
+        <button className="answer no" onClick={() => swipe(false)} aria-disabled={!answerable} aria-label="No">
           ← NO
         </button>
         <div className="small-buttons">
@@ -200,7 +200,7 @@ export default function App() {
         <button
           className="answer yes"
           onClick={() => swipe(true)}
-          disabled={!answerable}
+          aria-disabled={!answerable}
           aria-label="Yes"
         >
           YES →

@@ -282,6 +282,11 @@ button {
   word-spacing: 0.05em;
 }
 
+/* The start card's question (or a playful card): it can run to five lines, so it follows the card's width and height, not the screen's. */
+.face-start .statement {
+  font-size: clamp(22px, min(11.6cqw, 10cqh), 44px);
+}
+
 .prompt {
   font-size: 20px;
   color: var(--muted);
@@ -301,7 +306,7 @@ button {
 /* The question at the end of the game-over card, and a playful card there after a no. On the start card the question is the whole face and uses .statement, like a question card. */
 .ask {
   margin: 8px 0 0;
-  font-size: 22px;
+  font-size: clamp(16px, 6.5cqh, 22px);
   font-weight: 800;
   line-height: 1.25;
 }
@@ -398,11 +403,12 @@ button {
   transition: transform 0.1s, opacity 0.2s;
 }
 
-.answer:active:not(:disabled) {
+.answer:active:not([aria-disabled='true']) {
   transform: scale(0.96);
 }
 
-.answer:disabled {
+/* The answer buttons are never `disabled` (that would drop keyboard focus); a press while the card cannot take it is ignored. They look off only while paused: a card settling for a moment does not flicker them. */
+.phase-paused .answer {
   opacity: 0.35;
   cursor: default;
 }
