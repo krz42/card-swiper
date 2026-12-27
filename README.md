@@ -7,8 +7,9 @@ Play: https://krz42.github.io/card-swiper/
 
 ## How a run goes
 
-- You have three hearts. A mistake or a card that runs out of time breaks one; a level without mistakes brings one back.
-- A level is ten cards. After each one you choose one of three deals, and they add up. Every deal gives something and takes something: a second chance, but half of your points burn.
+- You have three hearts. A mistake or a card that runs out of time breaks one; a beaten boss brings one back.
+- A level is ten cards; the first two are shorter. After each one you may choose one of three bonuses, or take a random one unseen. They add up.
+- A level without mistakes brings clean bonuses. After any other, chance puts a curse on each of them.
 - Every third level a boss changes one rule: the sides swap, the cards spin, only lies count.
 - New kinds of cards join the deck as you go, and the time gets shorter.
 
@@ -29,7 +30,7 @@ npm run build      # type check and production build into dist/
 npm run simulate   # bots play thousands of runs to check the balance
 ```
 
-- `src/game`: the rules, as a pure reducer (`engine.ts`), so they can be tested and simulated without a browser. Cards, perks and
+- `src/game`: the rules, as a pure reducer (`engine.ts`), so they can be tested and simulated without a browser. Cards, deals and
   bosses are data.
 - `src/i18n`: the words, one JSON file per language. The tests check that a language has every key.
 - `src/ui`: the drawings, all SVG in code. `src/fx`: background, particles and sound, all made in the browser; there are no media files.

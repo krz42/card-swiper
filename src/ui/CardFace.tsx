@@ -1,11 +1,11 @@
 import { memo } from 'react';
-import { freshKinds, type GameState } from '../game/engine';
+import { CONFIG, dealShown, freshKinds, isUpside, type GameState } from '../game/engine';
 import { KINDS, KIND_IDS, type KindId, type Lang } from '../game/cards';
-import { PERKS } from '../game/perks';
+import { GIFTS, OFFERS, type Deal } from '../game/deals';
 import { NUDGES } from '../game/nudges';
 import type { T } from '../i18n';
 import { CardArt, KindGlyph, describeArt } from './art';
-import { PerkIcon } from './PerkIcon';
+import { DealIcon } from './DealIcon';
 import { Sign } from './Sign';
 
 export interface Words {
@@ -13,6 +13,16 @@ export interface Words {
   lang: Lang;
   num: (n: number) => string;
 }
+
+const cheer = (s: GameState, t: T) =>
+  t(s.boss ? (s.mistakes === 0 ? 'reward.bossPerfect' : 'reward.boss') : s.mistakes === 0 ? 'reward.perfect' : 'reward.well');
+
+/** What the choice will be like, and why. */
+const clearedNote = (s: GameState, t: T) =>
+  s.mistakes === 0 ? t('reward.clean', { n: CONFIG.points.perfect * s.level }) : t('reward.withCurse');
+
+const dealSpoken = ({ gift, curse }: Deal, t: T) =>
+  `${t(`gift.${gift}`)}. ${t(`gift.${gift}.does`)}` + (curse ? ` ${t('reward.but')} ${t(`curse.${curse}`)}. ${t(`curse.${curse}.does`)}` : '');
 
 /** The card on the table in words, read aloud when it changes. */
 export function spoken(s: GameState, { t, lang }: Words): string {
@@ -25,8 +35,13 @@ export function spoken(s: GameState, { t, lang }: Words): string {
     case 'ready':
       return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(`boss.${s.boss}.rule`)}` : ''} ${t('ready.ask')}`;
     case 'reward': {
-      const id = s.offers[s.offerIndex];
-      return `${t(`perk.${id}`)}. ${t(`perk.${id}.does`)} ${t(`perk.${id}.but`)} ${t('reward.take')}`;
+      const deal = dealShown(s);
+      if (deal) return `${dealSpoken(deal, t)} ${t(s.step === 'found' ? 'reward.go' : 'reward.take')}`;
+      if (s.step === 'skip') return t('reward.skip');
+      const clean = s.mistakes === 0;
+      return s.step === 'random'
+        ? `${t('reward.random')} ${t(clean ? 'reward.randomClean' : 'reward.randomCurse')}`
+        : `${cheer(s, t)} ${clearedNote(s, t)} ${t('reward.ready')}`;
     }
     case 'playing': {
       const { art, prompt } = s.card!;
@@ -50,8 +65,10 @@ export function cardColour(s: GameState): string {
       return 'c-start';
     case 'ready':
       return s.boss ? `c-boss c-boss-${s.boss}` : 'c-ready';
-    case 'reward':
-      return `c-perk c-${PERKS[s.offers[s.offerIndex]].rarity}`;
+    case 'reward': {
+      const deal = dealShown(s);
+      return deal ? `c-deal c-weight-${GIFTS[deal.gift].weight}` : `c-${s.step} ${s.mistakes === 0 ? 'is-clean' : ''}`;
+    }
     case 'over':
       return 'c-over';
     case 'playing':
@@ -89,6 +106,37 @@ function Deck({ kinds }: { kinds: KindId[] }) {
 
 /** A question may begin with a word that is written small elsewhere ("circles"). */
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The gift with its picture; under it the curse that comes along. */
+function DealFace({ state: s, deal: { gift, curse }, t }: { state: GameState; deal: Deal; t: T }) {
+  return (
+    <div className={`panel face-deal ${curse ? 'has-curse' : ''}`} data-testid="deal" data-gift={gift} data-curse={curse ?? ''}>
+      <div className="art-box">
+        <span className="rays" />
+        <DealIcon id={gift} />
+        <span className="foil" />
+        <span className="tag">{s.step === 'found' ? t('reward.found') : `${s.offerIndex + 1} / ${OFFERS}`}</span>
+      </div>
+      <div className="band">
+        <h2>{t(`gift.${gift}`)}</h2>
+        <p>{t(`gift.${gift}.does`)}</p>
+      </div>
+      {curse && (
+        <div className="curse">
+          <span className="but">{t('reward.but')}</span>
+          <DealIcon id={curse} />
+          <div>
+            <h3>{t(`curse.${curse}`)}</h3>
+            <p>{t(`curse.${curse}.does`)}</p>
+          </div>
+        </div>
+      )}
+      <p className="prompt foot" data-testid="question">
+        {t(s.step === 'found' ? 'reward.go' : 'reward.take')}
+      </p>
+    </div>
+  );
+}
 
 function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
   const nudge = s.nudge === null ? null : t(`nudge.${NUDGES[s.nudge].id}`);
@@ -168,21 +216,44 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
     }
 
     case 'reward': {
-      const id = s.offers[s.offerIndex];
+      const deal = dealShown(s);
+      if (deal) return <DealFace state={s} deal={deal} t={t} />;
+      if (s.step === 'skip')
+        return (
+          <div className="panel face-start">
+            <div className="ask-big" data-testid="question">
+              {t('reward.skip')}
+            </div>
+          </div>
+        );
+      const clean = s.mistakes === 0;
+      if (s.step === 'random')
+        return (
+          <div className="panel face-deal">
+            <div className="art-box">
+              <span className="rays" />
+              <DealIcon id="unseen" />
+            </div>
+            <div className="band">
+              <p>{t(clean ? 'reward.randomClean' : 'reward.randomCurse')}</p>
+              <p className="prompt" data-testid="question">
+                {t('reward.random')}
+              </p>
+            </div>
+          </div>
+        );
       return (
-        <div className="panel face-perk" data-testid="perk" data-perk={id}>
+        <div className="panel face-cleared">
           <div className="art-box">
             <span className="rays" />
-            <PerkIcon id={id} />
-            <span className="foil" />
-            <span className="tag">{t(`rarity.${PERKS[id].rarity}`)}</span>
+            {s.boss ? <Sign id={s.boss} /> : <b className="number">{s.level}</b>}
+            {clean && <span className="foil" />}
           </div>
           <div className="band">
-            <h2>{t(`perk.${id}`)}</h2>
-            <p>{t(`perk.${id}.does`)}</p>
-            <p className="but">{t(`perk.${id}.but`)}</p>
+            <h2>{cheer(s, t)}</h2>
+            <p>{clearedNote(s, t)}</p>
             <p className="prompt" data-testid="question">
-              {t('reward.take')}
+              {t('reward.ready')}
             </p>
           </div>
         </div>
@@ -193,7 +264,7 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
       const card = s.card!;
       const isNew = !hidden && s.boss === null && s.level > 1 && s.firstOfKind;
       return (
-        <div className={`panel face-question ${hidden ? 'is-hidden' : ''}`}>
+        <div className={`panel face-question ${hidden ? 'is-hidden' : ''} ${isUpside(s) ? 'is-upside' : ''}`}>
           <span className="corner top">
             <KindGlyph kind={card.kind} />
           </span>

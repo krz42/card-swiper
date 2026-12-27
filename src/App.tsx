@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import {
   canAnswer,
   canMaybe,
+  has,
   inRun,
   isDanger,
   isHidden,
@@ -14,7 +15,6 @@ import {
   type GameState,
   type Side,
 } from './game/engine';
-import { PERKS } from './game/perks';
 import { browserLang, numberFormat, translator } from './i18n';
 import { loadGame, loadSettings, saveBest, saveRun, saveSettings, type Settings } from './storage';
 import { paletteFor, startBackdrop, type Backdrop } from './fx/backdrop';
@@ -24,7 +24,7 @@ import { CardFace, cardColour, spoken, type Words } from './ui/CardFace';
 import { Answer, type Reply } from './ui/Answer';
 import { Hearts } from './ui/Hearts';
 import { Menu } from './ui/Menu';
-import { PerkIcon } from './ui/PerkIcon';
+import { DealIcon } from './ui/DealIcon';
 import { SwipeCard } from './ui/SwipeCard';
 
 /** A card on its way off the table. */
@@ -159,12 +159,6 @@ export default function App() {
     if (backdrop.current) backdrop.current.lean = lean;
   }, []);
 
-  const showOffer = (index: number) => {
-    if (index === state.offerIndex || !canAnswer(state)) return;
-    exit.current = { side: isMirrored(state) ? 'right' : 'left', x: 0, y: 0 };
-    dispatch({ type: 'offer', index });
-  };
-
   // ---------- sound, vibration, flying bits ----------
 
   const heard = useRef(state.seq);
@@ -207,6 +201,10 @@ export default function App() {
           bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd21f', '#ff2e88', '#19e3e6', '#f4e9d2'], 'paper', 2);
           if (b) b.kick = 1;
           break;
+        case 'found':
+          bits?.burst(cx, cy, 60, ['#ffd21f', '#ff2e88', '#19e3e6'], 'paper', 1.9);
+          if (b) b.kick = 1;
+          break;
         case 'took':
           bits?.burst(cx, cy, 24, ['#ffd21f', '#f4e9d2'], 'dot', 1.8);
           if (b) b.kick = 1;
@@ -236,7 +234,9 @@ export default function App() {
 
   // The heart beats faster as the time runs out, and the player hears and feels it.
   const share = state.timeLeft / state.limit;
-  const danger = isDanger(state);
+  // Without the clock nothing on the screen may give the time away.
+  const blind = has(state, 'blind');
+  const danger = isDanger(state) && !blind;
   const beating = danger && !state.paused;
   useEffect(() => {
     if (!beating) return;
@@ -326,17 +326,30 @@ export default function App() {
 
   /** A quiet line for the place above the card while no answer stands there. */
   const line =
-    state.phase === 'reward'
-      ? state.boss
-        ? t('reward.boss')
-        : state.mistakes === 0
-          ? t('reward.perfect')
-          : t('reward.cleared', { n: state.level })
-      : playing && state.boss
+    playing && state.boss
         ? t(state.boss === 'echo' && !state.previous ? 'hint.remember' : `boss.${state.boss}.rule`)
         : playing && state.done === 0 && canMaybe(state)
           ? t('hint.maybe')
           : null;
+
+  const choosing = state.phase === 'reward';
+  /** What the player holds: small at the top while cards are played, large above the card while a deal is chosen. */
+  const held = run && state.gifts.length + state.curses.length > 0 && (
+    <button className="held" onClick={() => openMenu()} aria-label={t('hud.held', { n: state.gifts.length, m: state.curses.length })}>
+      {(['gifts', 'curses'] as const).map(
+        (kind) =>
+          state[kind].length > 0 && (
+            <span key={kind} className={`row of-${kind}`}>
+              {state[kind].map((id, i) => (
+                <i key={i}>
+                  <DealIcon id={id} />
+                </i>
+              ))}
+            </span>
+          ),
+      )}
+    </button>
+  );
 
   const answerButton = (side: 'left' | 'right') => {
     const yes = (side === 'left' ? left : right) === 'yes';
@@ -374,6 +387,7 @@ export default function App() {
               {state.phase === 'start' && state.best.score > 0 && <span data-testid="best">{t('over.best', { n: num(state.best.score) })}</span>}
             </div>
           )}
+          <div className="held-place">{!choosing && held}</div>
           <div className="life" ref={hearts}>
             {run && (
               <Hearts
@@ -404,7 +418,7 @@ export default function App() {
         <main className="table" ref={table}>
           <div className="stack" ref={stack}>
             <div className="above">
-              {reply ? <Answer key={reply.key} reply={reply} t={t} /> : line && <p className={`line ${state.phase === 'reward' ? 'loud' : ''}`}>{line}</p>}
+              {reply && !(choosing && state.step !== 'cleared') ? <Answer key={reply.key} reply={reply} t={t} /> : choosing ? held : line && <p className="line">{line}</p>}
             </div>
             <div className="deck">
               {/* What is left of the level lies under the card. */}
@@ -432,7 +446,7 @@ export default function App() {
                 }}
               >
                 <CardFace state={state} hidden={hidden} words={words} />
-                {playing && (
+                {playing && !blind && (
                   <svg className={`fuse ${danger ? 'low' : ''}`} aria-hidden>
                     <rect pathLength="1" style={{ strokeDashoffset: 1 - share }} />
                   </svg>
@@ -454,16 +468,6 @@ export default function App() {
             </div>
           </div>
         </main>
-
-        {state.phase === 'reward' && (
-          <div className="offers">
-            {state.offers.map((id, i) => (
-              <button key={id} className={`token c-${PERKS[id].rarity}`} aria-pressed={i === state.offerIndex} aria-label={t(`perk.${id}`)} onClick={() => showOffer(i)}>
-                <PerkIcon id={id} />
-              </button>
-            ))}
-          </div>
-        )}
 
         <footer className="controls">
           {answerButton('left')}

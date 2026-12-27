@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { PerkId } from '../game/perks';
+import type { CurseId, GiftId } from '../game/deals';
 
 const INK = '#170b20';
 const CREAM = '#fffaf0';
@@ -13,7 +13,7 @@ const HEART = 'M32 54C8 38 6 24 12 16C18 8 28 10 32 19C36 10 46 8 52 16C58 24 56
 const line = { fill: 'none', stroke: INK, strokeWidth: 4, strokeLinecap: 'square' as const, strokeLinejoin: 'miter' as const };
 const solid = (fill: string) => ({ fill, stroke: INK, strokeWidth: 3.5, strokeLinejoin: 'miter' as const, strokeLinecap: 'square' as const });
 
-const ICONS: Record<PerkId, ReactNode> = {
+const ICONS: Record<GiftId | CurseId | 'unseen', ReactNode> = {
   spareHeart: (
     <>
       <path d={HEART} {...solid(RED)} />
@@ -140,7 +140,7 @@ const ICONS: Record<PerkId, ReactNode> = {
       <path d="M32 36H46" stroke={RED} strokeWidth="7" strokeLinecap="round" transform="rotate(10 38 35)" />
     </>
   ),
-  mirrorPact: (
+  mirror: (
     <>
       <ellipse cx="32" cy="27" rx="19" ry="23" {...solid(GOLD)} />
       <ellipse cx="32" cy="27" rx="12.5" ry="16.5" {...solid('#bfe6ff')} />
@@ -149,14 +149,14 @@ const ICONS: Record<PerkId, ReactNode> = {
       <path d="M32 51V59" stroke={GOLD} strokeWidth="4" strokeLinecap="round" />
     </>
   ),
-  glassPact: (
+  glass: (
     <>
       <path d={HEART} {...solid('#c9efff')} />
       <path d="M32 19L26 29L36 35L30 53" {...line} strokeWidth={3} />
       <path d="M15 24Q16 17 22 16" stroke={CREAM} strokeWidth="4" fill="none" strokeLinecap="round" />
     </>
   ),
-  rushPact: (
+  rush: (
     <>
       <path d="M26 5H38M32 5V13" {...line} strokeWidth={6} />
       <circle cx="32" cy="36" r="22" {...solid(CREAM)} />
@@ -182,11 +182,128 @@ const ICONS: Record<PerkId, ReactNode> = {
       <path d="M26 17H38" {...line} strokeWidth={3.5} />
     </>
   ),
+  double: (
+    <>
+      <path d="M8 22L25 45M25 22L8 45" {...line} strokeWidth={13} />
+      <path d="M8 22L25 45M25 22L8 45" {...line} stroke={PINK} strokeWidth={6} />
+      <path d="M34 26Q34 10 47 10Q59 10 59 22Q59 31 47 42H60V55H33V44Q47 30 47 24Q47 21 44 26Z" {...solid(GOLD)} />
+    </>
+  ),
+  headStart: (
+    <>
+      <path d="M32 4L56 26V40L32 18L8 40V26Z" {...solid(GOLD)} />
+      <path d="M32 24L56 46V60L32 38L8 60V46Z" {...solid(PINK)} />
+    </>
+  ),
+  cleanse: (
+    <>
+      <path d="M28 6L35 25L54 32L35 39L28 58L21 39L2 32L21 25Z" {...solid(BLUE)} />
+      <path d="M28 6L35 25L54 32H28Z" fill={CREAM} opacity="0.75" />
+      <path d="M52 4L55 11L62 14L55 17L52 24L49 17L42 14L49 11Z" {...solid(CREAM)} strokeWidth={3} />
+    </>
+  ),
+  unseen: (
+    <>
+      <path d="M8 28H56V58H8Z" {...solid(PINK)} />
+      <path d="M4 18H60V30H4Z" {...solid(PINK)} />
+      <path d="M27 18H37V58H27Z" {...solid(GOLD)} />
+      <path d="M32 18L14 14L18 4L30 8L32 18L34 8L46 4L50 14Z" {...solid(GOLD)} />
+    </>
+  ),
+  tax: (
+    <>
+      <circle cx="30" cy="34" r="24" {...solid(GOLD)} />
+      <path d="M36 2L62 2L62 40L50 34L46 24L37 21Z" fill={INK} />
+      <path d="M18 36H38" {...line} strokeWidth={7} />
+    </>
+  ),
+  blind: (
+    <>
+      <circle cx="32" cy="33" r="25" {...solid(CREAM)} />
+      <path d="M32 17V33L43 40" {...line} strokeWidth={5} />
+      <path d="M6 14L58 52" {...line} strokeWidth={14} />
+      <path d="M6 14L58 52" {...line} stroke={RED} strokeWidth={7} />
+    </>
+  ),
+  slowCombo: (
+    <>
+      <path d="M4 56Q4 47 14 47H44V26L48 20H56L60 28V46Q60 56 50 56Z" {...solid('#b7d97a')} />
+      <path d="M49 20L46 9M56 20L60 9" {...line} strokeWidth={3.5} />
+      <circle cx="26" cy="32" r="19" {...solid('#ff9a4d')} />
+      <path d="M26 32Q26 26 31 28Q37 32 31 39Q22 44 16 36Q13 25 23 20" {...line} strokeWidth={3.5} />
+      <path d="M53 28V30" {...line} />
+    </>
+  ),
+  bossTime: (
+    <>
+      <path d="M6 26V6L19 16L32 3L45 16L58 6V26Z" {...solid(GOLD)} />
+      <circle cx="32" cy="41" r="19" {...solid(CREAM)} />
+      <path d="M32 30V41L40 46" {...line} strokeWidth={4.5} />
+    </>
+  ),
+  burn: (
+    <>
+      <path d="M32 2C36 16 54 20 54 42C54 54 44 61 32 61C20 61 10 54 10 42C10 32 18 28 18 16C26 20 27 26 28 30C33 22 34 12 32 2Z" {...solid(RED)} />
+      <ellipse cx="32" cy="45" rx="13" ry="12" {...solid(GOLD)} />
+      <path d="M27 45H37" {...line} strokeWidth={4.5} />
+    </>
+  ),
+  longDeck: (
+    <>
+      <path d="M10 44H46V60H10Z" {...solid(BLUE)} />
+      <path d="M14 31H50V46H14Z" {...solid(PINK)} />
+      <path d="M10 18H46V33H10Z" {...solid(GOLD)} />
+      <path d="M16 5H52V20H16Z" {...solid(CREAM)} />
+      <path d="M34 8V17M29.5 12.5H38.5" {...line} strokeWidth={3.5} />
+    </>
+  ),
+  upside: (
+    <g transform="rotate(180 32 32)">
+      <rect x="11" y="5" width="42" height="54" rx="5" {...solid(CREAM)} />
+      <path d="M23 24Q23 15 32 15Q41 15 41 23Q41 30 32 32V38" {...line} strokeWidth={6} />
+      <path d="M32 47V48" {...line} strokeWidth={6} />
+    </g>
+  ),
+  sprint: (
+    <>
+      <path d="M12 6V60" {...line} strokeWidth={7} />
+      <path d="M14 8H58V40H14Z" {...solid(CREAM)} />
+      <path d="M14 8H25V18.6H14ZM36 8H47V18.6H36ZM25 18.6H36V29.3H25ZM47 18.6H58V29.3H47ZM14 29.3H25V40H14ZM36 29.3H47V40H36Z" fill={INK} />
+    </>
+  ),
+  toll: (
+    <>
+      <path d="M10 4H54V60L45 53L38.5 60L32 53L25.500 60L19 53L10 60Z" {...solid(CREAM)} />
+      <path d="M19 17H45M19 27H45" {...line} strokeWidth={3.5} />
+      <path d="M22 41H42" {...line} stroke={RED} strokeWidth={6.5} />
+    </>
+  ),
+  noHeal: (
+    <>
+      <path d={HEART} {...solid('#8a7b94')} />
+      <path d="M18 17L46 45M46 17L18 45" {...line} strokeWidth={13} />
+      <path d="M18 17L46 45M46 17L18 45" {...line} stroke={RED} strokeWidth={6} />
+    </>
+  ),
+  earlyBoss: (
+    <>
+      <path d="M12 4H52V60H12Z" {...solid('#6a3dff')} />
+      <path d="M12 4L42 11V67L12 60Z" {...solid(RED)} />
+      <path d="M34 36V40" {...line} strokeWidth={5} />
+      <path d="M52 12V60" {...line} />
+    </>
+  ),
+  heartNow: (
+    <>
+      <path d="M30 54C6 38 4 24 10 16C16 8 26 10 30 19L24 29L33 35Z" {...solid(RED)} />
+      <path d="M36 54C60 38 62 24 56 16C50 8 40 10 36 17L31 28L40 34Z" {...solid('#a30f3a')} />
+    </>
+  ),
 };
 
-export function PerkIcon({ id }: { id: PerkId }) {
+export function DealIcon({ id }: { id: GiftId | CurseId | 'unseen' }) {
   return (
-    <svg viewBox="0 0 64 64" className="perk-icon" aria-hidden>
+    <svg viewBox="0 0 64 64" className="deal-icon" aria-hidden>
       {ICONS[id]}
     </svg>
   );

@@ -1,13 +1,13 @@
 import { KINDS, type Lang } from './game/cards';
 import { BOSSES } from './game/bosses';
-import { PERKS } from './game/perks';
+import { CURSES, GIFTS, OFFERS } from './game/deals';
 import { initialState, inRun, type Best, type GameState } from './game/engine';
 
 const BEST_KEY = 'card-swiper.best.v2';
 const SETTINGS_KEY = 'card-swiper.settings';
 const RUN_KEY = 'card-swiper.run';
 /** Raise it when a saved run of an older version no longer fits the rules. */
-const RUN_VERSION = 3;
+const RUN_VERSION = 4;
 
 export interface Settings {
   sound: boolean;
@@ -58,8 +58,9 @@ function isWhole(s: GameState | undefined): s is GameState {
   );
   if (!complete || !['ready', 'playing', 'reward'].includes(s.phase)) return false;
   if (s.phase === 'playing' && !(s.card && s.card.kind in KINDS && s.card.art && s.card.prompt)) return false;
-  if (s.phase === 'reward' && !(s.offerIndex in s.offers)) return false;
-  return [...s.perks, ...s.offers].every((p) => p in PERKS) && (s.boss === null || s.boss in BOSSES);
+  if (s.phase === 'reward' && !(s.offers.length > OFFERS && s.offerIndex in s.offers)) return false;
+  const known = s.offers.every((d) => d && d.gift in GIFTS && (d.curse === null || d.curse in CURSES));
+  return known && s.gifts.every((g) => g in GIFTS) && s.curses.every((c) => c in CURSES) && (s.boss === null || s.boss in BOSSES);
 }
 
 /** The game to open with: the run left unfinished, paused, or a new start card. */

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { canAnswer, combo, initialState, isHidden, isMirrored, levelCards, reduce, tellSide, wanted, type GameState, type Side } from './engine';
+import { canAnswer, combo, initialState, isHidden, isMirrored, isUpside, levelCards, reduce, tellSide, wanted, type GameState, type Side } from './engine';
 import type { BossId } from './bosses';
-import type { PerkId } from './perks';
+import { CURSES, CURSE_IDS, GIFTS, GIFT_IDS, OFFERS, drawDeals, type CurseId, type Deal, type GiftId, type Holder } from './deals';
+import { createRng } from './rng';
 import { NUDGES } from './nudges';
+import { KINDS } from './cards';
 
 const go = (s: GameState, side: Side) => reduce(s, { type: 'answer', side });
 const wait = (s: GameState, dt: number) => reduce(s, { type: 'tick', dt });
@@ -18,7 +20,7 @@ function playLevel(s: GameState): GameState {
   while (s.phase === 'playing') s = play(s);
   return settled(s);
 }
-/** Plays without a mistake to the first card of a level; every perk is the first one offered. */
+/** Plays without a mistake to the first card of a level; every deal is the first one offered. */
 function reach(level: number, seed = 1): GameState {
   let s = start(seed);
   while (s.level < level || s.phase !== 'playing') {
@@ -28,8 +30,18 @@ function reach(level: number, seed = 1): GameState {
   }
   return s;
 }
-/** A running level with the given perks and boss. */
-const withRules = (perks: PerkId[], boss: BossId | null = null, more: Partial<GameState> = {}): GameState => ({ ...start(), perks, boss, ...more });
+/** A running level with the given gifts, curses and boss. */
+const withRules = (held: (GiftId | CurseId)[], boss: BossId | null = null, more: Partial<GameState> = {}): GameState => ({
+  ...start(),
+  gifts: held.filter((h): h is GiftId => h in GIFTS),
+  curses: held.filter((h): h is CurseId => h in CURSES),
+  boss,
+  ...more,
+});
+const say = (s: GameState, yes: boolean) => settled(go(settled(s), yes !== isMirrored(s) ? 'right' : 'left'));
+/** After a level: takes the given deal. */
+const takes = (s: GameState, gift: GiftId, curse: CurseId | null = null) =>
+  go(settled({ ...s, phase: 'reward', step: 'offer', offerIndex: 0, offers: Array<Deal>(OFFERS + 1).fill({ gift, curse }) }), isMirrored(s) ? 'left' : 'right');
 const lastEvent = (s: GameState, type: string) => s.events.filter((e) => e.event.type === type).at(-1)?.event as any;
 
 describe('a run', () => {
@@ -53,41 +65,59 @@ describe('a run', () => {
     expect(lastEvent(next, 'wrong').timeout).toBe(true);
   });
 
-  it('a level is ten cards, then a choice of three different perks', () => {
+  it('the first levels are shorter, then every one is ten cards', () => {
+    expect([1, 2, 3, 9].map((level) => levelCards({ ...start(), level }))).toEqual([6, 8, 10, 10]);
     let s = start();
-    for (let i = 0; i < 9; i++) s = play(s);
+    for (let i = 0; i < 5; i++) s = play(s);
     expect(s.phase).toBe('playing');
-    s = play(s);
-    expect(s.phase).toBe('reward');
-    expect(new Set(s.offers).size).toBe(3);
+    expect(play(s)).toMatchObject({ phase: 'reward', step: 'cleared' });
   });
 
-  it('a level without mistakes returns a heart, up to four', () => {
-    let s = play(start(), false);
-    s = playLevel(s);
-    expect(s.hearts).toBe(2);
-    s = go(settled(go(s, 'right')), 'right');
-    s = playLevel({ ...s, perks: [], maxHearts: 4, hearts: 3 });
-    expect(s.hearts).toBe(4);
-    expect(playLevel({ ...start(), hearts: 4 }).hearts).toBe(4);
+  it('a level without mistakes gives no heart, but clean gifts and points', () => {
+    const clean = playLevel({ ...start(), hearts: 2 });
+    expect(clean.hearts).toBe(2);
+    expect(clean.offers.every((d) => d.curse === null)).toBe(true);
+    expect(lastEvent(clean, 'level')).toMatchObject({ perfect: true, points: 50 });
+    const cursed = playLevel(play(start(), false));
+    expect(cursed.offers.every((d) => d.curse !== null)).toBe(true);
+    expect(lastEvent(cursed, 'level')).toMatchObject({ perfect: false, points: 0 });
   });
 
-  it('no shows the next offer and comes round; yes takes the one on top', () => {
-    let s = playLevel(start());
-    for (const i of [1, 2, 0, 1]) {
-      s = settled(go(s, 'left'));
-      expect(s.offerIndex).toBe(i);
+  it('the choice: ready, three deals, a random one, and the same three again', () => {
+    let s = say(playLevel(start()), true);
+    const { offers } = s;
+    for (const i of [0, 1, 2]) {
+      expect(s).toMatchObject({ step: 'offer', offerIndex: i });
+      s = say(s, false);
     }
-    s = { ...s, offers: ['slowSand', 'medic', 'tell'] };
-    s = go(s, 'right');
-    expect(s).toMatchObject({ phase: 'ready', level: 2, perks: ['medic'] });
+    expect(s.step).toBe('random');
+    expect(say(s, false)).toMatchObject({ step: 'offer', offerIndex: 0, offers });
+    const second = say(say(s, false), false);
+    expect(say(second, true)).toMatchObject({ level: 2, gifts: GIFTS[offers[1].gift].once ? [] : [offers[1].gift] });
+    s = say(s, true);
+    expect(s).toMatchObject({ step: 'found', offers });
+    // Either side goes on with it.
+    for (const yes of [true, false]) expect(say(s, yes)).toMatchObject({ level: 2, gifts: GIFTS[offers[3].gift].once ? [] : [offers[3].gift] });
+  });
+
+  it('nobody has to take a deal, but the question comes twice', () => {
+    const s = say(playLevel(start()), false);
+    expect(s.step).toBe('skip');
+    expect(say(s, false).step).toBe('offer');
+    expect(say(s, true)).toMatchObject({ level: 2, gifts: [], curses: [] });
+  });
+
+  it('a level with nothing new to show starts at once', () => {
+    const at = (level: number) => takes({ ...reach(level), seen: ['sum', 'faces', 'count', 'parity', 'corners'] }, 'tip');
+    expect(at(1)).toMatchObject({ level: 2, phase: 'playing' });
+    expect(at(2)).toMatchObject({ level: 3, phase: 'ready' });
   });
 
   it('the ready card waits for a yes', () => {
-    let s = settled(go(playLevel(start()), 'right'));
-    s = settled(go(s, 'left'));
+    let s = settled(takes(playLevel(start()), 'tip'));
+    s = say(s, false);
     expect(s).toMatchObject({ phase: 'ready', waiting: true });
-    expect(go(s, 'right')).toMatchObject({ phase: 'playing', level: 2 });
+    expect(say(s, true)).toMatchObject({ phase: 'playing', level: 2 });
   });
 
   it('new kinds come up on the level that brings them', () => {
@@ -135,17 +165,21 @@ describe('points', () => {
   });
 });
 
-describe('perks', () => {
-  it('armour saves the first mistake of a level only', () => {
-    let s = play(withRules(['armour'], null, { armourLeft: 1 }), false);
-    expect(s.hearts).toBe(3);
+describe('gifts and curses', () => {
+  it('armour takes two mistakes on itself and is gone', () => {
+    let s = settled(takes(playLevel(start()), 'armour'));
+    expect(s.gifts).toEqual(['armour']);
+    s = play(s.phase === 'ready' ? say(s, true) : s, false);
+    expect(s).toMatchObject({ hearts: 3, armourLeft: 1, gifts: ['armour'] });
+    s = play(s, false);
+    expect(s).toMatchObject({ hearts: 3, armourLeft: 0, gifts: [] });
     expect(play(s, false).hearts).toBe(2);
   });
 
-  it('phoenix saves the last heart once in a run', () => {
-    let s = play(withRules(['phoenix'], null, { hearts: 1 }), false);
-    expect(s).toMatchObject({ phase: 'playing', hearts: 1 });
-    expect(play(s, false).phase).toBe('over');
+  it('the phoenix brings two hearts back once', () => {
+    const s = play(withRules(['phoenix'], null, { hearts: 1 }), false);
+    expect(s).toMatchObject({ phase: 'playing', hearts: 2, gifts: [] });
+    expect(play(play(s, false), false).phase).toBe('over');
   });
 
   it('maybe is always right, once a level, by swiping up', () => {
@@ -165,17 +199,17 @@ describe('perks', () => {
     expect(go(mirrored, tellSide(mirrored)!).hearts).toBe(3);
   });
 
-  it('the mirror pact swaps the sides and doubles the points; Mirra swaps them back', () => {
-    const s = withRules(['mirrorPact']);
+  it('the mirror swaps the sides; Mirra swaps them back', () => {
+    const s = withRules(['mirror']);
     expect(isMirrored(s)).toBe(true);
-    expect(go(s, s.card!.answer ? 'left' : 'right').score).toBe(30);
+    expect(go(s, s.card!.answer ? 'left' : 'right').hearts).toBe(3);
     expect(isMirrored({ ...s, boss: 'mirra' })).toBe(false);
   });
 
-  it('glass leaves two hearts, also with a spare heart', () => {
-    let s = playLevel(start());
-    s = go({ ...s, offers: ['glassPact', 'tip', 'snack'], perks: ['spareHeart'], maxHearts: 5, hearts: 5 }, 'right');
-    expect(s).toMatchObject({ hearts: 2, maxHearts: 2 });
+  it('glass leaves two hearts, also with a spare heart, until a cleansing lifts it', () => {
+    const s = takes({ ...playLevel(start()), gifts: ['spareHeart'], maxHearts: 5, hearts: 5 }, 'tip', 'glass');
+    expect(s).toMatchObject({ hearts: 2, maxHearts: 2, curses: ['glass'] });
+    expect(takes(s, 'cleanse', 'rush')).toMatchObject({ hearts: 2, maxHearts: 5, curses: ['rush'], gifts: ['spareHeart'] });
   });
 
   it('a soft landing keeps half of the row', () => {
@@ -183,7 +217,8 @@ describe('perks', () => {
   });
 
   it('short deck makes levels two cards shorter each time', () => {
-    expect(levelCards(withRules(['shortDeck', 'shortDeck']))).toBe(6);
+    expect(levelCards(withRules(['shortDeck', 'shortDeck'], null, { level: 5 }))).toBe(6);
+    expect(levelCards(withRules(['longDeck'], null, { level: 5 }))).toBe(12);
   });
 
   it('medic heals on every twelfth right answer in a row', () => {
@@ -191,37 +226,46 @@ describe('perks', () => {
     expect(play(withRules(['medic'], null, { hearts: 1, unbroken: 10, streak: 11 })).hearts).toBe(1);
   });
 
-  it('every deal has its price', () => {
-    const time = (perks: PerkId[], boss: BossId | null = null) => {
-      const s = go({ ...start(), phase: 'ready', perks, boss, settle: 0 }, 'right');
-      return s.limit;
+  it('time: sand, rush, the sprint at the end of a level, bosses in a hurry', () => {
+    const time = (held: (GiftId | CurseId)[], boss: BossId | null = null, done = 0) => {
+      const s = play({ ...withRules(held, boss, { level: 5, done }), owed: [], seen: [], card: null, previous: null } as GameState);
+      return s.limit / (s.card ? KINDS[s.card.kind].time : 1);
     };
-    for (const id of ['spareHeart', 'tell', 'shortDeck'] as const) expect(time([id])).toBeCloseTo(time([]) * 0.9);
-    expect(time(['bossHunter'], 'blink')).toBeCloseTo(time([], 'blink') * 0.85);
-    expect(levelCards(withRules(['slowSand']))).toBe(11);
-    expect(play(withRules(['hotStreak'], null, { score: 1000 }), false).score).toBe(900);
-    expect(play(withRules(['phoenix'], null, { score: 1000, hearts: 1 }), false).score).toBe(500);
-    expect(play(withRules(['hotStreak'], null, { score: 1000, hearts: 1 }), false)).toMatchObject({ phase: 'over', score: 1000 });
-    expect(go(withRules(['maybe'], null, { maybesLeft: 1, streak: 9 }), 'up').streak).toBe(0);
-    expect(playLevel(withRules(['armour'], null, { hearts: 2 })).hearts).toBe(2);
-    expect(playLevel(withRules([], null, { hearts: 2 })).hearts).toBe(3);
+    // Same seed, same cards: only the rule makes the difference.
+    expect(time(['slowSand']) / time([])).toBeCloseTo(1.2);
+    expect(time(['rush']) / time([])).toBeCloseTo(0.8);
+    expect(time(['bossTime'], 'mirra') / time([], 'mirra')).toBeCloseTo(0.75);
+    expect(time(['bossTime'])).toBeCloseTo(time([]));
+    expect(time(['sprint'], null, 7) / time([], null, 7)).toBeCloseTo(0.65);
+    expect(time(['sprint'], null, 6)).toBeCloseTo(time([], null, 6));
   });
 
-  it('the snack makes only the next level longer, the tip costs a heart', () => {
-    const s = { ...playLevel(play(start(), false)), offerIndex: 0, hearts: 2 };
-    const snack = go({ ...s, offers: ['snack', 'tip', 'tell'] }, 'right');
-    expect(snack.hearts).toBe(3);
-    expect(levelCards(snack)).toBe(13);
-    const after = playLevel(go(settled(snack), isMirrored(snack) ? 'left' : 'right'));
-    expect(after).toMatchObject({ phase: 'reward', done: 13 });
-    expect(levelCards(go({ ...after, offers: ['medic', 'tip', 'tell'], offerIndex: 0 }, 'right'))).toBe(10);
-    expect(go({ ...s, offers: ['tip', 'snack', 'tell'] }, 'right')).toMatchObject({ hearts: 1, perks: [] });
+  it('points: the tax, the fine, double stakes', () => {
+    expect(play(withRules(['tax'])).score).toBe(12);
+    expect(play(withRules(['double'])).score).toBe(30);
+    expect(play(withRules(['toll'], null, { score: 1000 }), false).score).toBe(900);
+    // The mistake that ends the run takes nothing.
+    expect(play(withRules(['toll'], null, { score: 1000, hearts: 1 }), false)).toMatchObject({ phase: 'over', score: 1000 });
   });
 
-  it('a treat works at once and is not kept', () => {
-    let s = playLevel(play(start(), false));
-    s = go({ ...s, offers: ['snack', 'tip', 'tell'] }, 'right');
-    expect(s).toMatchObject({ hearts: 3, perks: [] });
+  it('every fourth card is upside down, but not one that spins', () => {
+    const s = withRules(['upside'], null, { level: 5 });
+    expect([0, 1, 2, 3, 4, 7].map((done) => isUpside({ ...s, done }))).toEqual([false, false, false, true, false, true]);
+    expect(isUpside({ ...s, done: 3, boss: 'dizzy' })).toBe(false);
+  });
+
+  it('what works at once is not kept', () => {
+    const s = playLevel({ ...start(), hearts: 2 });
+    expect(takes(s, 'snack', 'burn')).toMatchObject({ hearts: 3, gifts: [], curses: [], score: s.score - Math.floor(s.score / 4) });
+    expect(takes(s, 'tip', 'heartNow')).toMatchObject({ hearts: 1, score: s.score + 150 });
+    const guest = takes(reach(4), 'tip', 'earlyBoss');
+    expect(guest).toMatchObject({ level: 5, curses: [] });
+    expect(guest.boss).not.toBeNull();
+  });
+
+  it('stingy bosses give no heart', () => {
+    expect(playLevel(withRules([], 'blink', { hearts: 1 })).hearts).toBe(2);
+    expect(playLevel(withRules(['noHeal'], 'blink', { hearts: 1 })).hearts).toBe(1);
   });
 });
 
@@ -354,5 +398,39 @@ describe('the fact after an answer', () => {
     const e = play(withRules([], 'echo'));
     expect(facts(play(e))[0]).toMatchObject({ fact: { because: e.previous!.because } });
     expect(facts(play(withRules([], 'fibber')))[0]).toMatchObject({ fact: { lie: true } });
+  });
+});
+
+describe('the draw of deals', () => {
+  const holder: Holder = { gifts: [], curses: [], level: 5, boss: false, hearts: 2, maxHearts: 4, score: 1000 };
+  const draws = (more: Partial<Holder> = {}, clean = false) => Array.from({ length: 400 }, (_, i) => drawDeals(createRng(i), { ...holder, ...more }, clean));
+
+  it('gives four different gifts, and curses of about the same weight', () => {
+    for (const deals of draws()) {
+      expect(new Set(deals.map((d) => d.gift)).size).toBe(OFFERS + 1);
+      for (const { gift, curse } of deals.slice(0, OFFERS)) expect(Math.abs(GIFTS[gift].weight - CURSES[curse!].weight)).toBeLessThanOrEqual(1);
+      expect(CURSES[deals[OFFERS].curse!].weight).toBe(3);
+    }
+  });
+
+  it('puts the same gift with many curses', () => {
+    const beside = new Set(draws().flat().filter((d) => d.gift === 'maybe').map((d) => d.curse));
+    expect(beside.size).toBeGreaterThan(6);
+  });
+
+  it('offers nothing useless and never kills', () => {
+    const gifts = (more: Partial<Holder>) => draws(more).flat().map((d) => d.gift);
+    const curses = (more: Partial<Holder>) => draws(more).flat().map((d) => d.curse);
+    expect(gifts({ hearts: 4 })).not.toContain('snack');
+    expect(gifts({})).not.toContain('cleanse');
+    expect(gifts({ curses: ['tax'] })).toContain('cleanse');
+    expect(gifts({ curses: ['glass'] })).not.toContain('spareHeart');
+    expect(curses({ hearts: 1 })).not.toContain('heartNow');
+    expect(curses({ level: 1 })).not.toContain('earlyBoss');
+  });
+
+  it('always has something to offer, whatever the player holds', () => {
+    const all = { gifts: GIFT_IDS.flatMap((g) => Array<GiftId>(3).fill(g)), curses: CURSE_IDS.flatMap((c) => [c, c]) };
+    for (const deals of draws(all)) expect(deals).toHaveLength(OFFERS + 1);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KIND_IDS, META_KINDS, makeCard, type Context } from '../game/cards';
-import { PERK_IDS } from '../game/perks';
+import { CURSE_IDS, GIFT_IDS } from '../game/deals';
 import { BOSS_IDS } from '../game/bosses';
 import { NUDGES } from '../game/nudges';
 import { createRng } from '../game/rng';
@@ -20,7 +20,7 @@ describe('words', () => {
       }
     });
 
-    it(`${id}: every card, perk, boss and playful card has its words`, () => {
+    it(`${id}: every card, gift, curse, boss and playful card has its words`, () => {
       const t = translator(id);
       const known = (key: string, params = {}) => {
         const text = t(key, params);
@@ -38,7 +38,8 @@ describe('words', () => {
         }
       }
       for (const k of META_KINDS) known(`q.meta.had.${k}`);
-      for (const p of PERK_IDS) [`perk.${p}`, `perk.${p}.does`, `perk.${p}.but`].forEach((k) => known(k));
+      for (const g of GIFT_IDS) [`gift.${g}`, `gift.${g}.does`].forEach((k) => known(k));
+      for (const c of CURSE_IDS) [`curse.${c}`, `curse.${c}.does`].forEach((k) => known(k));
       for (const b of BOSS_IDS) [`boss.${b}`, `boss.${b}.rule`].forEach((k) => known(k));
       for (const n of NUDGES) known(`nudge.${n.id}`);
     });

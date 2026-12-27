@@ -169,7 +169,9 @@ export function soundsFor(e: GameEvent, streak: number): { id: SoundId; step?: n
     case 'level':
       return [{ id: 'level' }];
     case 'took':
-      return [{ id: e.perk.endsWith('Pact') ? 'pact' : 'take' }];
+      return [{ id: e.deal.curse ? 'pact' : 'take' }];
+    case 'found':
+      return [{ id: 'combo' }];
     case 'browse':
       return [{ id: 'browse' }];
     case 'begin':

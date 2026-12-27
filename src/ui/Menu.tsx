@@ -4,8 +4,8 @@ import { LANGS } from '../i18n';
 import type { Settings } from '../storage';
 import { canVibrate } from '../fx/sound';
 import type { Words } from './CardFace';
-import { PerkIcon } from './PerkIcon';
-import { PERKS } from '../game/perks';
+import { DealIcon } from './DealIcon';
+import { count, type CurseId, type GiftId } from '../game/deals';
 
 interface Props {
   state: GameState;
@@ -33,6 +33,31 @@ function Choice<V>({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
+function Held<Id extends GiftId | CurseId>({ title, ids, kind, t }: { title: string; ids: Id[]; kind: 'gift' | 'curse'; t: Words['t'] }) {
+  if (ids.length === 0) return null;
+  return (
+    <section>
+      <h3>{title}</h3>
+      <ul className="held-list">
+        {[...new Set(ids)].map((id) => (
+          <li key={id}>
+            <span className={`token is-${kind}`}>
+              <DealIcon id={id} />
+            </span>
+            <span>
+              <b>
+                {t(`${kind}.${id}`)}
+                {count(ids, id) > 1 && ` ×${count(ids, id)}`}
+              </b>
+              <small>{t(`${kind}.${id}.does`)}</small>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Menu({ state, words: { t, lang }, settings, onSettings, onClose, onRestart, askRestart }: Props) {
   const [asking, setAsking] = useState(askRestart);
   const run = inRun(state);
@@ -54,7 +79,6 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
     { id: true, name: t('settings.on') },
     { id: false, name: t('settings.off') },
   ];
-  const owned = [...new Set(state.perks)];
   return (
     <div className="veil" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={run ? t('pause.title') : t('settings.title')} ref={sheet} onKeyDown={trap}>
@@ -66,35 +90,9 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
               <p>{t(`boss.${state.boss}.rule`)}</p>
             </section>
           )}
-          {run && (
-            <section>
-              <h3>{t('pause.perks')}</h3>
-              {owned.length === 0 ? (
-                <p className="quiet">{t('pause.noPerks')}</p>
-              ) : (
-                <ul className="perk-list">
-                  {owned.map((id) => {
-                    const n = state.perks.filter((p) => p === id).length;
-                    return (
-                      <li key={id}>
-                        <span className={`token c-${PERKS[id].rarity}`}>
-                          <PerkIcon id={id} />
-                        </span>
-                        <span>
-                          <b>
-                            {t(`perk.${id}`)}
-                            {n > 1 && ` ×${n}`}
-                          </b>
-                          <small>{t(`perk.${id}.does`)}</small>
-                          <small className="but">{t(`perk.${id}.but`)}</small>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          )}
+          {run && state.gifts.length + state.curses.length === 0 && <p className="quiet">{t('pause.none')}</p>}
+          {run && <Held title={t('pause.gifts')} ids={state.gifts} kind="gift" t={t} />}
+          {run && <Held title={t('pause.curses')} ids={state.curses} kind="curse" t={t} />}
           <section className="settings">
             <Choice label={t('settings.sound')} value={settings.sound} options={onOff} onChange={(sound) => onSettings({ ...settings, sound })} />
             {canVibrate && (
