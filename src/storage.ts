@@ -1,18 +1,60 @@
-const BEST_KEY = 'card-swiper.best';
+import type { Lang } from './game/cards';
+import { initialState, inRun, type Best, type GameState } from './game/engine';
 
-export function loadBest(): number {
+const BEST_KEY = 'card-swiper.best.v2';
+const SETTINGS_KEY = 'card-swiper.settings';
+const RUN_KEY = 'card-swiper.run';
+/** Raise it when a saved run of an older version no longer fits the rules. */
+const RUN_VERSION = 1;
+
+export interface Settings {
+  sound: boolean;
+  vibration: boolean;
+  /** Null: the language of the browser. */
+  lang: Lang | null;
+}
+
+// Private mode or storage disabled: nothing is remembered between visits, the game works as usual.
+function read(key: string): unknown {
   try {
-    const n = Number(localStorage.getItem(BEST_KEY));
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
   } catch {
-    return 0;
+    return null;
   }
 }
 
-export function saveBest(best: number): void {
+function write(key: string, value: unknown) {
   try {
-    if (best > 0) localStorage.setItem(BEST_KEY, String(best));
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Private mode or storage disabled: the best score lives only for this visit.
+    // See above.
   }
+}
+
+export function loadBest(): Best {
+  const b = read(BEST_KEY) as Partial<Best> | null;
+  const whole = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  return { score: whole(b?.score), level: whole(b?.level) };
+}
+
+export const saveBest = (best: Best) => write(BEST_KEY, best);
+
+export function loadSettings(): Settings {
+  const s = read(SETTINGS_KEY) as Partial<Settings> | null;
+  return { sound: s?.sound !== false, vibration: s?.vibration !== false, lang: s?.lang === 'be' || s?.lang === 'en' ? s.lang : null };
+}
+
+export const saveSettings = (settings: Settings) => write(SETTINGS_KEY, settings);
+
+/** The game to open with: the run left unfinished, paused, or a new start card. */
+export function loadGame(seed: number): GameState {
+  const fresh = initialState(seed, loadBest());
+  const saved = read(RUN_KEY) as { version?: number; state?: GameState } | null;
+  if (saved?.version !== RUN_VERSION || !saved.state || !inRun(saved.state)) return fresh;
+  return { ...saved.state, best: fresh.best, paused: true, events: [] };
+}
+
+export function saveRun(state: GameState) {
+  write(RUN_KEY, inRun(state) ? { version: RUN_VERSION, state } : null);
 }

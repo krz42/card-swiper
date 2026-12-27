@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react';
+import { inRun, type GameState } from '../game/engine';
+import { LANGS } from '../i18n';
+import type { Settings } from '../storage';
+import { canVibrate } from '../fx/sound';
+import type { Words } from './CardFace';
+import { PerkIcon } from './PerkIcon';
+import { PERKS } from '../game/perks';
+
+interface Props {
+  state: GameState;
+  words: Words;
+  settings: Settings;
+  onSettings: (s: Settings) => void;
+  onClose: () => void;
+  onRestart: () => void;
+  /** Open with the question about ending the run. */
+  askRestart: boolean;
+}
+
+function Choice<V>({ label, value, options, onChange }: { label: string; value: V; options: { id: V; name: string }[]; onChange: (v: V) => void }) {
+  return (
+    <div className="setting" role="group" aria-label={label}>
+      <span>{label}</span>
+      <div className="segments">
+        {options.map((o) => (
+          <button key={o.name} aria-pressed={o.id === value} onClick={() => onChange(o.id)}>
+            {o.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Menu({ state, words: { t, lang }, settings, onSettings, onClose, onRestart, askRestart }: Props) {
+  const [asking, setAsking] = useState(askRestart);
+  const run = inRun(state);
+  const sheet = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  useEffect(() => main.current?.focus({ preventScroll: true }), []);
+
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab') return;
+    const all = [...sheet.current!.querySelectorAll('button')];
+    const edge = e.shiftKey ? all[0] : all[all.length - 1];
+    if (document.activeElement === edge) {
+      e.preventDefault();
+      (e.shiftKey ? all[all.length - 1] : all[0]).focus();
+    }
+  };
+
+  const onOff = [
+    { id: true, name: t('settings.on') },
+    { id: false, name: t('settings.off') },
+  ];
+  const owned = [...new Set(state.perks)];
+  return (
+    <div className="veil" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={run ? t('pause.title') : t('settings.title')} ref={sheet} onKeyDown={trap}>
+        <h2>{run ? t('pause.title') : t('settings.title')}</h2>
+        <div className="sheet-body">
+          {run && state.boss && (
+            <section className="boss-rule">
+              <h3>{t(`boss.${state.boss}`)}</h3>
+              <p>{t(`boss.${state.boss}.rule`)}</p>
+            </section>
+          )}
+          {run && (
+            <section>
+              <h3>{t('pause.perks')}</h3>
+              {owned.length === 0 ? (
+                <p className="quiet">{t('pause.noPerks')}</p>
+              ) : (
+                <ul className="perk-list">
+                  {owned.map((id) => {
+                    const n = state.perks.filter((p) => p === id).length;
+                    return (
+                      <li key={id}>
+                        <span className={`token c-${PERKS[id].rarity}`}>
+                          <PerkIcon id={id} />
+                        </span>
+                        <span>
+                          <b>
+                            {t(`perk.${id}`)}
+                            {n > 1 && ` ×${n}`}
+                          </b>
+                          <small>{t(`perk.${id}.does`)}</small>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+          <section className="settings">
+            <Choice label={t('settings.sound')} value={settings.sound} options={onOff} onChange={(sound) => onSettings({ ...settings, sound })} />
+            {canVibrate && (
+              <Choice label={t('settings.vibration')} value={settings.vibration} options={onOff} onChange={(vibration) => onSettings({ ...settings, vibration })} />
+            )}
+            <Choice label={t('settings.language')} value={lang} options={[...LANGS]} onChange={(l) => onSettings({ ...settings, lang: l })} />
+          </section>
+          <p className="quiet keys">{t('pause.keys')}</p>
+        </div>
+        <footer>
+          {asking ? (
+            <>
+              <p>{t('pause.quitAsk', { n: state.level })}</p>
+              <div className="sheet-buttons">
+                <button className="plain" onClick={onRestart}>
+                  {t('pause.quit')}
+                </button>
+                <button className="strong" ref={main} onClick={onClose}>
+                  {t('pause.keep')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {run && state.phase === 'playing' && <p className="quiet">{t('pause.note')}</p>}
+              <div className="sheet-buttons">
+                {run && (
+                  <button className="plain" onClick={() => setAsking(true)}>
+                    {t('pause.quit')}
+                  </button>
+                )}
+                <button className="strong" ref={main} onClick={onClose}>
+                  {run ? t('pause.resume') : t('pause.close')}
+                </button>
+              </div>
+            </>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}

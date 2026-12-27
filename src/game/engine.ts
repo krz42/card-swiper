@@ -64,6 +64,8 @@ export interface GameState {
   owed: KindId[];
   /** Kinds met in this run: the first card of a kind gets more time. */
   seen: KindId[];
+  /** The card on the table is the first of its kind in this run. */
+  firstOfKind: boolean;
   score: number;
   best: Best;
   hearts: number;
@@ -122,6 +124,7 @@ export function initialState(seed: number, best: Best = { score: 0, level: 0 }):
     mistakes: 0,
     owed: [],
     seen: [],
+    firstOfKind: false,
     score: 0,
     best,
     hearts: CONFIG.hearts.start,
@@ -305,6 +308,7 @@ function dealCard(s: GameState, kind?: KindId): GameState {
     previous,
     owed: owedAt < 0 ? s.owed : s.owed.filter((_, i) => i !== owedAt),
     seen: firstOfKind ? [...s.seen, card.kind] : s.seen,
+    firstOfKind,
     limit,
     timeLeft: limit,
     age: 0,
