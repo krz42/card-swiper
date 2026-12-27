@@ -49,6 +49,8 @@ interface Note {
 
 const YES_COLOURS = ['#35d07f', '#ffd23f', '#fff6e6', '#7ff0b4'];
 const HEART_COLOURS = ['#ff4d5e', '#ff8a96', '#c21f3a'];
+/** Perks that fit under the table; the menu lists them all. */
+const TRAY = 7;
 const calmQuery = matchMedia('(prefers-reduced-motion: reduce)');
 
 export default function App() {
@@ -190,7 +192,7 @@ export default function App() {
           setMood('glad');
           const extra = e.comboUp ? t('fb.combo', { n: e.combo }) : e.quick ? t('fb.quick') : null;
           setNote({ key, kind: 'points', main: `+${num(e.points)}`, extra });
-          bits?.burst(cx, cy, e.comboUp ? 34 : 9, YES_COLOURS, 'paper', e.comboUp ? 1.3 : 0.8);
+          bits?.burst(cx, cy, e.comboUp ? 44 : 16, YES_COLOURS, 'paper', e.comboUp ? 1.7 : 1.35);
           if (b) b.kick = Math.max(b.kick, e.comboUp ? 1 : 0.35);
           break;
         }
@@ -210,16 +212,16 @@ export default function App() {
           bits?.burst(hx, hy, 12, HEART_COLOURS, 'heart', 0.5);
           break;
         case 'level':
-          bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd23f', '#ff8fb8', '#5cc8ff', '#35d07f', '#fff6e6'], 'paper', 1.6);
+          bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd23f', '#ff8fb8', '#5cc8ff', '#35d07f', '#fff6e6'], 'paper', 2);
           if (b) b.kick = 1;
           break;
         case 'took':
-          bits?.burst(cx, cy, 24, ['#ffd23f', '#fff6e6'], 'dot', 1.2);
+          bits?.burst(cx, cy, 24, ['#ffd23f', '#fff6e6'], 'dot', 1.8);
           if (b) b.kick = 1;
           break;
         case 'over':
           setNote(null);
-          if (e.newBest) bits?.burst(cx, cy, 90, ['#ffd23f', '#fff6e6', '#ff8fb8'], 'paper', 1.7);
+          if (e.newBest) bits?.burst(cx, cy, 90, ['#ffd23f', '#fff6e6', '#ff8fb8'], 'paper', 2.1);
           break;
         case 'begin':
           setNote(null);
@@ -371,6 +373,8 @@ export default function App() {
   return (
     <>
       <canvas className="paint" ref={paint} aria-hidden />
+      {/* Under the cards: nothing may fly over a question while its time runs. */}
+      <canvas className="air" ref={air} aria-hidden />
       <div className={`app phase-${state.phase}`} data-phase={state.phase} data-level={state.level} data-boss={state.boss ?? ''} inert={menu !== 'closed'}>
         <header className="hud">
           {run ? (
@@ -509,7 +513,8 @@ export default function App() {
             owned.length > 0 &&
             state.phase !== 'start' && (
               <button className="owned" onClick={() => openMenu()} aria-label={t('hud.perks', { n: state.perks.length })}>
-                {owned.map((id) => {
+                {owned.length > TRAY && <span className="more">+{owned.length - TRAY}</span>}
+                {owned.slice(-TRAY).map((id) => {
                   const n = state.perks.filter((p) => p === id).length;
                   const spent = (id === 'phoenix' && state.phoenixUsed) || (playing && ((id === 'armour' && state.armourLeft === 0) || (id === 'maybe' && state.maybesLeft === 0)));
                   return (
@@ -537,7 +542,6 @@ export default function App() {
           {answerButton('right')}
         </footer>
       </div>
-      <canvas className="air" ref={air} aria-hidden />
       {menu !== 'closed' && (
         <Menu state={state} words={words} settings={settings} onSettings={(s: Settings) => setSettings(s)} onClose={closeMenu} onRestart={restart} askRestart={menu === 'restart'} />
       )}

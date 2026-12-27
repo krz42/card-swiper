@@ -68,10 +68,6 @@ button {
   height: 100%;
   pointer-events: none;
 }
-.air {
-  z-index: 5;
-}
-
 .app {
   position: relative;
   height: 100dvh;
@@ -282,7 +278,8 @@ button {
   height: calc(var(--host) * 1.12);
   aspect-ratio: 200 / 126;
   transform: translateX(-50%);
-  overflow: hidden;
+  overflow: visible;
+  clip-path: inset(-60px -60px 0);
   animation: rise 0.5s cubic-bezier(0.2, 1.5, 0.4, 1);
 }
 .host-body {
@@ -353,6 +350,7 @@ button {
   z-index: 4;
   bottom: calc(100% - var(--host) + 12px);
   left: calc(50% + var(--host) * 0.72);
+  width: max-content;
   max-width: calc(50cqw - var(--host) * 0.72 - 2px);
   padding: 8px 12px;
   border-radius: 14px 14px 14px 3px;
@@ -673,16 +671,16 @@ button {
   transition: none;
 }
 .go-right {
-  animation: go-right 0.42s cubic-bezier(0.3, 0.1, 0.7, 0.6) forwards;
+  animation: go-right 0.3s cubic-bezier(0.25, 0.4, 0.8, 0.9) forwards;
 }
 .go-left {
-  animation: go-left 0.42s cubic-bezier(0.3, 0.1, 0.7, 0.6) forwards;
+  animation: go-left 0.3s cubic-bezier(0.25, 0.4, 0.8, 0.9) forwards;
 }
 .go-up {
-  animation: go-up 0.42s cubic-bezier(0.3, 0.1, 0.7, 0.6) forwards;
+  animation: go-up 0.3s cubic-bezier(0.25, 0.4, 0.8, 0.9) forwards;
 }
 .go-fall {
-  animation: go-fall 0.65s cubic-bezier(0.5, 0, 0.9, 0.6) forwards;
+  animation: go-fall 0.45s cubic-bezier(0.4, 0.1, 0.9, 0.7) forwards;
 }
 
 .tell-left .card-inner,
@@ -971,6 +969,7 @@ button {
 .tray {
   grid-area: tray;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-width: 0;
 }
@@ -1014,6 +1013,9 @@ button {
 .token.spent {
   opacity: 0.4;
   filter: saturate(0.2);
+}
+.more {
+  font: 800 15px/1 var(--display);
 }
 .token em {
   position: absolute;
@@ -1101,7 +1103,7 @@ button {
 }
 .sheet {
   width: min(100%, 420px);
-  max-height: 100%;
+  max-height: calc(100dvh - 28px);
   display: flex;
   flex-direction: column;
   border-radius: 24px;
@@ -1257,6 +1259,9 @@ button {
     width: 28px;
     height: 28px;
   }
+  .controls:has(.is-maybe) .key {
+    display: none;
+  }
 }
 /* A phone on its side: the card in the middle, the answers under the thumbs. */
 @media (max-height: 480px) and (min-width: 560px) {
@@ -1279,6 +1284,10 @@ button {
     flex-direction: column;
     align-items: flex-end;
     align-self: start;
+  }
+  .owned {
+    flex-wrap: wrap;
+    justify-content: center;
   }
   .controls {
     display: contents;

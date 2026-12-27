@@ -179,8 +179,8 @@ function Clock({ hour, minute }: { hour: number; minute: number }) {
           {n}
         </text>
       ))}
-      {hand((hour % 12) * 30 + minute / 2, 20, 8, INK)}
-      {hand(minute * 6, 33, 5, '#e02440')}
+      {hand((hour % 12) * 30 + minute / 2, 17, 8, INK)}
+      {hand(minute * 6, 27, 5, '#e02440')}
       <circle r="4.5" fill={INK} />
     </svg>
   );
