@@ -117,3 +117,22 @@ describe('cards', () => {
     expect(inks).toEqual(new Set(INKS));
   });
 });
+
+describe('the end of the sentence', () => {
+  it('tells what the card shows, not what it claims', () => {
+    for (const kind of ['sum', 'parity', 'than', 'dice'] as const)
+      for (const { card } of sample(kind, 8)) {
+        const p = card.because.params!;
+        const [first, ...rest] = String(p.e).split(/ ([+×−]) /);
+        let v = +first;
+        for (let i = 0; i < rest.length; i += 2) v = rest[i] === '+' ? v + +rest[i + 1] : rest[i] === '×' ? v * +rest[i + 1] : v - +rest[i + 1];
+        expect(p.v).toBe(v);
+        if (card.because.key === 'b.isNot') expect(p.n).not.toBe(v);
+      }
+  });
+
+  it('agrees with the answer', () => {
+    const pairs: [KindId, string][] = [['clock', 'b.clock'], ['ink', 'b.ink'], ['twin', 'b.turned'], ['faces', 'b.facesSame'], ['steps', 'b.steps'], ['versus', 'b.versus']];
+    for (const [kind, yes] of pairs) for (const { card } of sample(kind, 8)) expect(card.because.key === yes).toBe(card.answer);
+  });
+});

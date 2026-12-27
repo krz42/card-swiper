@@ -34,7 +34,7 @@ describe('words', () => {
         for (let i = 0; i < 300; i++) {
           const c = makeCard(rng, kind, ctx, i);
           known(c.prompt.key, c.prompt.params);
-          if (c.truth) known(c.truth.key, c.truth.params);
+          known(c.because.key, c.because.params);
         }
       }
       for (const k of META_KINDS) known(`q.meta.had.${k}`);
@@ -49,6 +49,13 @@ describe('words', () => {
     expect(t('q.meta.hearts', { n: 1 })).toBe('У цябе роўна 1 сэрца?');
     expect(t('q.meta.hearts', { n: 3 })).toBe('У цябе роўна 3 сэрцы?');
     expect(t('q.meta.hearts', { n: 5 })).toBe('У цябе роўна 5 сэрцаў?');
+  });
+
+  it('an answer finishes the sentence', () => {
+    const e = { e: '2 + 2', v: 4, n: 5 };
+    expect(`${translator('be')('no')}, ${translator('be')('b.isNot', e)}`).toBe('Не, 2 + 2 = 4, а не 5');
+    expect(`${translator('en')('no')}, ${translator('en')('b.isNot', e)}`).toBe('No, 2 + 2 = 4, not 5');
+    expect(translator('be')('b.word', { w_be: 'казка', r_be: 'акзак', w_en: 'moon', r_en: 'noom' })).toBe('«казка» наадварот будзе «акзак»');
   });
 
   it('takes the first language of the browser that it speaks, English otherwise', () => {

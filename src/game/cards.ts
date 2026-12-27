@@ -72,8 +72,8 @@ export interface Card {
   prompt: Msg;
   /** The right answer to the prompt. */
   answer: boolean;
-  /** What was true, shown after a mistake; null when the prompt already says it all. */
-  truth: Msg | null;
+  /** Finishes the sentence that the answer begins: “No, 2 + 2 = 4, not 5”. */
+  because: Msg;
 }
 
 /** What a card may ask about the game itself. */
@@ -94,7 +94,9 @@ interface Kind {
   make(rng: Rng, d: number, yes: boolean, ctx: Context): Draft;
 }
 
-const raw = (v: string | number): Msg => ({ key: 'raw', params: { v } });
+const says = (key: string, params: Msg['params'] = {}): Msg => ({ key: `b.${key}`, params });
+/** “2 + 3 = 5, more than 4”, or not. */
+const compared = (e: Expr, less: boolean, n: number, yes: boolean) => says(less ? (yes ? 'less' : 'notLess') : yes ? 'more' : 'notMore', { e: e.text, v: e.value, n });
 
 // ---------- numbers ----------
 
@@ -118,6 +120,9 @@ export function makeExpr(rng: Rng, d: number): Expr {
   if (b > a) [a, b] = [b, a];
   return { text: `${a} − ${b}`, value: a - b };
 }
+
+/** “2 + 2 = 4”, or “2 + 2 = 4, not 5” when the card shows another result. */
+const equals = (e: Expr, shown: number): Msg => (shown === e.value ? says('is', { e: e.text, v: e.value }) : says('isNot', { e: e.text, v: e.value, n: shown }));
 
 /** A believable wrong result: off by one or two, off by ten, or with its digits swapped. */
 export function nearMiss(rng: Rng, value: number): number {
@@ -159,7 +164,7 @@ function makeFaces(rng: Rng, d: number, same: boolean): Draft {
     const features: (keyof Face)[] = d < 2 ? ['eyes', 'mouth'] : [rng.pick(d < 5 ? (['eyes', 'mouth', 'extra'] as const) : (['eyes', 'mouth'] as const))];
     for (const f of features) odd[f] = (odd[f] + rng.int(1, FACE_VARIANTS[f] - 1)) % FACE_VARIANTS[f];
   }
-  return { art: { type: 'faces', faces }, prompt: { key: 'q.faces' }, answer: same, truth: null };
+  return { art: { type: 'faces', faces }, prompt: { key: 'q.faces' }, answer: same, because: says(same ? 'facesSame' : 'facesOdd', { n: count }) };
 }
 
 /** A convex polygon with `n` corners that are all easy to see, inside a unit circle. */
@@ -179,11 +184,11 @@ function makeCorners(rng: Rng, d: number, yes: boolean): Draft {
     const options = [];
     for (let n = 3; n <= max; n++) if ((n % 2 === 0) === yes) options.push(n);
     const n = rng.pick(options);
-    return { art: { type: 'polygon', points: polygon(rng, n) }, prompt: { key: 'q.cornersEven' }, answer: yes, truth: raw(n) };
+    return { art: { type: 'polygon', points: polygon(rng, n) }, prompt: { key: 'q.cornersEven' }, answer: yes, because: says(yes ? 'cornersEven' : 'cornersOdd', { n }) };
   }
   const n = rng.int(4, max);
   const x = yes ? n - rng.int(1, 2) : n + rng.int(0, 1);
-  return { art: { type: 'polygon', points: polygon(rng, n) }, prompt: { key: 'q.cornersMore', params: { n: x } }, answer: yes, truth: raw(n) };
+  return { art: { type: 'polygon', points: polygon(rng, n) }, prompt: { key: 'q.cornersMore', params: { n: x } }, answer: yes, because: says(yes ? 'cornersMore' : 'cornersNotMore', { n, x }) };
 }
 
 const SHAPES: readonly Shape[] = ['circle', 'triangle', 'square', 'star'];
@@ -215,7 +220,7 @@ function makeCount(rng: Rng, d: number, yes: boolean): Draft {
     art: { type: 'tokens', tokens, size: 0.7 / grid },
     prompt: { key: 'q.count', params: { a: `@shape.${a}`, b: `@shape.${b}` } },
     answer: yes,
-    truth: raw(`${na} : ${nb}`),
+    because: says('count', { a: `@shape.${a}`, b: `@shape.${b}`, na, nb }),
   };
 }
 
@@ -238,7 +243,7 @@ function makeTwin(rng: Rng, d: number, yes: boolean): Draft {
     art: { type: 'twin', cells, turnA, turnB, mirrored: !yes },
     prompt: { key: 'q.twin' },
     answer: yes,
-    truth: yes ? null : { key: 'truth.mirrored' },
+    because: says(yes ? 'turned' : 'mirrored'),
   };
 }
 
@@ -259,19 +264,20 @@ function makeClock(rng: Rng, d: number, yes: boolean): Draft {
           text(minute === 0 ? 12 : minute / 5, (hour % 12) * 5),
         ].filter((t) => t !== text(hour, minute)),
       );
-  return { art: { type: 'clock', hour, minute }, prompt: { key: 'q.clock', params: { t: shown } }, answer: yes, truth: raw(text(hour, minute)) };
+  return { art: { type: 'clock', hour, minute }, prompt: { key: 'q.clock', params: { t: shown } }, answer: yes, because: says(yes ? 'clock' : 'clockNot', { t: text(hour, minute), ...(yes ? {} : { x: shown }) }) };
 }
 
 function makeDice(rng: Rng, d: number, yes: boolean): Draft {
   const dice = Array.from({ length: d < 4 ? 2 : d < 8 ? 3 : 4 }, () => rng.int(1, 6));
   const sum = dice.reduce((a, b) => a + b, 0);
   const art: Art = { type: 'dice', dice };
+  const all: Expr = { text: dice.join(' + '), value: sum };
   if (rng.chance(0.5)) {
     const n = yes ? sum : Math.max(1, sum + rng.pick([-2, -1, 1, 2]));
-    // Two ones minus two would clamp onto a legal but silly total; any total other than the sum is still a no.
-    return { art, prompt: { key: 'q.diceSum', params: { n: n === sum && !yes ? sum + 1 : n } }, answer: yes, truth: raw(sum) };
+    return { art, prompt: { key: 'q.diceSum', params: { n } }, answer: yes, because: equals(all, n) };
   }
-  return { art, prompt: { key: 'q.more', params: { n: yes ? sum - rng.int(1, 2) : sum + rng.int(0, 2) } }, answer: yes, truth: raw(sum) };
+  const n = yes ? sum - rng.int(1, 2) : sum + rng.int(0, 2);
+  return { art, prompt: { key: 'q.more', params: { n } }, answer: yes, because: compared(all, false, n, yes) };
 }
 
 // ---------- tricks ----------
@@ -287,23 +293,29 @@ export const PALINDROMES: Record<Lang, { yes: string[]; no: string[] }> = {
   },
 };
 
+const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`);
+
 function makeSteps(rng: Rng, d: number, yes: boolean): Draft {
   const step = rng.int(2, Math.min(14, 4 + d)) * (rng.chance(d < 5 ? 0 : 0.4) ? -1 : 1);
   const start = step > 0 ? rng.int(1, 12 + d) : rng.int(5, 12) - step * 4;
   const numbers = Array.from({ length: 5 }, (_, i) => start + step * i);
+  let odd = step;
   if (!yes) {
     // Shift everything from one place on: exactly one step is different.
     const from = rng.int(2, 4);
     const by = rng.pick([-1, 1]);
     for (let i = from; i < 5; i++) numbers[i] += by;
+    odd = step + by;
   }
   return {
     art: { type: 'row', numbers },
     prompt: { key: 'q.steps' },
     answer: yes,
-    truth: yes ? raw(step > 0 ? `+${step}` : `−${-step}`) : null,
+    because: says(yes ? 'steps' : 'stepsOdd', { s: signed(step), ...(yes ? {} : { o: signed(odd) }) }),
   };
 }
+
+const is = (yes: boolean, key: string, v: number, n: number) => (yes ? says(key, { v }) : says(`${key}Not`, { v, n }));
 
 function makeMeta(rng: Rng, _d: number, yes: boolean, ctx: Context): Draft {
   const art: Art = { type: 'meta' };
@@ -318,19 +330,19 @@ function makeMeta(rng: Rng, _d: number, yes: boolean, ctx: Context): Draft {
   switch (about) {
     case 'answer': {
       const askYes = prev!.answer === yes;
-      return { art, prompt: { key: askYes ? 'q.meta.lastYes' : 'q.meta.lastNo' }, answer: yes, truth: null };
+      return { art, prompt: { key: askYes ? 'q.meta.lastYes' : 'q.meta.lastNo' }, answer: yes, because: says(prev!.answer ? 'lastYes' : 'lastNo') };
     }
     case 'kind': {
       const kind = yes ? prev!.kind : rng.pick(META_KINDS.filter((k) => k !== prev!.kind));
-      return { art, prompt: { key: `q.meta.had.${kind}` }, answer: yes, truth: null };
+      return { art, prompt: { key: `q.meta.had.${kind}` }, answer: yes, because: says('lastKind', { k: `@kind.${prev!.kind}` }) };
     }
     case 'hearts': {
       const n = yes ? ctx.hearts : Math.max(1, ctx.hearts + rng.pick([-1, 1]));
-      return { art, prompt: { key: 'q.meta.hearts', params: { n } }, answer: n === ctx.hearts, truth: raw(`♥ ${ctx.hearts}`) };
+      return { art, prompt: { key: 'q.meta.hearts', params: { n } }, answer: n === ctx.hearts, because: is(n === ctx.hearts, 'hearts', ctx.hearts, n) };
     }
     case 'level': {
       const n = yes ? ctx.level : ctx.level + rng.pick([-1, 1]);
-      return { art, prompt: { key: 'q.meta.level', params: { n } }, answer: yes, truth: raw(ctx.level) };
+      return { art, prompt: { key: 'q.meta.level', params: { n } }, answer: yes, because: is(yes, 'level', ctx.level, n) };
     }
   }
 }
@@ -353,7 +365,8 @@ export const KINDS: Record<KindId, Kind> = {
         art: { type: 'lines', lines: [e.text, `= ${shown}`] },
         prompt: { key: askWrong ? 'q.wrong' : 'q.right' },
         answer: yes,
-        truth: raw(`= ${e.value}`),
+        // “Is it wrong?” about a right sum: a bare sum after “no” would read as a denial.
+        because: askWrong && !yes ? says('fine', { e: e.text, v: e.value }) : equals(e, shown),
       };
     },
   },
@@ -366,7 +379,7 @@ export const KINDS: Record<KindId, Kind> = {
     make(rng, d, yes) {
       const odd = rng.chance(0.5);
       const e = exprWhere(rng, d, (v) => (v % 2 === 1) === (odd === yes), odd === yes ? { text: '3 + 4', value: 7 } : { text: '3 + 5', value: 8 });
-      return { art: { type: 'lines', lines: [e.text] }, prompt: { key: odd ? 'q.odd' : 'q.even' }, answer: yes, truth: raw(`= ${e.value}`) };
+      return { art: { type: 'lines', lines: [e.text] }, prompt: { key: odd ? 'q.odd' : 'q.even' }, answer: yes, because: says(e.value % 2 ? 'odd' : 'even', { e: e.text, v: e.value }) };
     },
   },
   corners: { family: 'pictures', from: 2, time: 0.95, make: makeCorners },
@@ -377,7 +390,7 @@ export const KINDS: Record<KindId, Kind> = {
     make(rng, _d, yes) {
       const word = rng.pick(INKS);
       const ink = yes ? word : rng.pick(INKS.filter((c) => c !== word));
-      return { art: { type: 'ink', word, ink }, prompt: { key: 'q.ink' }, answer: yes, truth: null };
+      return { art: { type: 'ink', word, ink }, prompt: { key: 'q.ink' }, answer: yes, because: says(yes ? 'ink' : 'inkNot', { w: `@ink.${word}`, i: `@ink.${ink}` }) };
     },
   },
   dice: { family: 'pictures', from: 4, time: 1, make: makeDice },
@@ -389,7 +402,7 @@ export const KINDS: Record<KindId, Kind> = {
       const e = makeExpr(rng, d);
       const less = rng.chance(0.4);
       const n = less ? e.value + (yes ? 1 : -1) * rng.int(1, Math.max(2, Math.round(e.value * 0.15))) : limitFor(rng, e.value, yes);
-      return { art: { type: 'lines', lines: [e.text] }, prompt: { key: less ? 'q.less' : 'q.more', params: { n } }, answer: yes, truth: raw(`= ${e.value}`) };
+      return { art: { type: 'lines', lines: [e.text] }, prompt: { key: less ? 'q.less' : 'q.more', params: { n } }, answer: yes, because: compared(e, less, n, yes) };
     },
   },
   twin: { family: 'pictures', from: 5, time: 1.2, make: makeTwin },
@@ -400,7 +413,10 @@ export const KINDS: Record<KindId, Kind> = {
     time: 1,
     make(rng, _d, yes) {
       const pick = (l: Lang) => rng.pick(PALINDROMES[l][yes ? 'yes' : 'no']);
-      return { art: { type: 'word', words: { en: pick('en'), be: pick('be') } }, prompt: { key: 'q.word' }, answer: yes, truth: null };
+      const words = { en: pick('en'), be: pick('be') };
+      const back = (w: string) => [...w].reverse().join('');
+      const because = says('word', { w_en: words.en, w_be: words.be, r_en: back(words.en), r_be: back(words.be) });
+      return { art: { type: 'word', words }, prompt: { key: 'q.word' }, answer: yes, because };
     },
   },
   meta: { family: 'tricks', from: 7, time: 0.95, make: makeMeta },
@@ -418,7 +434,7 @@ export const KINDS: Record<KindId, Kind> = {
         art: { type: 'lines', lines: [l.text, cmp, r.text] },
         prompt: { key: 'q.right' },
         answer: yes,
-        truth: raw(`${l.value} ${l.value > r.value ? '>' : '<'} ${r.value}`),
+        because: says(yes ? 'versus' : 'versusNot', { a: l.value, c: l.value > r.value ? '>' : '<', b: r.value }),
       };
     },
   },

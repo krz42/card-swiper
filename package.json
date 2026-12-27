@@ -11,8 +11,8 @@
     "simulate": "vite-node scripts/simulate.ts"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^6.0.1",
-    "@fontsource-variable/unbounded": "^6.0.1",
+    "@fontsource-variable/tektur": "^6.0.1",
+    "@fontsource/rubik-mono-one": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

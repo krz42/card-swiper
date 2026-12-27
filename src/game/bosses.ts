@@ -1,5 +1,5 @@
 // Every third level a boss sits at the table and changes one rule. The rule itself is applied in engine.ts
-// (or, for dizzy, only in how the card is drawn); words are in src/i18n, portraits in src/ui/Host.tsx.
+// (or, for dizzy, only in how the card is drawn); words are in src/i18n, signs in src/ui/Sign.tsx.
 
 import type { Rng } from './rng';
 

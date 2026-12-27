@@ -311,3 +311,21 @@ describe('declining a new game', () => {
     }
   });
 });
+
+describe('the fact after an answer', () => {
+  const last = (s: GameState) => s.events[s.events.length - 1].event;
+  const facts = (s: GameState) => s.events.map((e) => e.event).filter((e) => e.type === 'right' || e.type === 'wrong');
+
+  it('is about the card that was answered, right or wrong', () => {
+    const s = start();
+    for (const right of [true, false]) expect(facts(play(s, right))[0]).toMatchObject({ fact: { yes: s.card!.answer, because: s.card!.because, lie: false } });
+    expect(facts(play(s, false))[0]).toMatchObject({ said: !s.card!.answer, timeout: false });
+    expect(last(wait(s, s.limit + 0.01))).toMatchObject({ type: 'wrong', said: null, timeout: true });
+  });
+
+  it('Echo: is about the card before; Fibber: is marked as the opposite', () => {
+    const e = play(withRules([], 'echo'));
+    expect(facts(play(e))[0]).toMatchObject({ fact: { because: e.previous!.because } });
+    expect(facts(play(withRules([], 'fibber')))[0]).toMatchObject({ fact: { lie: true } });
+  });
+});

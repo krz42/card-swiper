@@ -6,7 +6,7 @@ import { NUDGES } from '../game/nudges';
 import type { T } from '../i18n';
 import { CardArt, KindGlyph, describeArt } from './art';
 import { PerkIcon } from './PerkIcon';
-import { Host } from './Host';
+import { Sign } from './Sign';
 
 export interface Words {
   t: T;
@@ -105,51 +105,64 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
     case 'over':
       return (
         <div className="panel face-over">
-          <h2>{t('over.title')}</h2>
-          <div className={`final ${s.newBest ? 'is-best' : ''}`} data-testid="final-score" style={{ fontSize: `${Math.min(17, 86 / (num(s.score).length * 0.78))}cqw` }}>
-            {num(s.score)}
+          <div className="art-box">
+            <p className="best-line">{s.newBest ? t('over.newBest') : t('over.best', { n: num(s.best.score) })}</p>
+            <div className="final" data-testid="final-score" style={{ fontSize: `${Math.min(20, 80 / (num(s.score).length * 0.72))}cqw` }}>
+              {num(s.score)}
+            </div>
+            <dl className="stats">
+              <div>
+                <dd>{s.level}</dd>
+                <dt>{t('over.level')}</dt>
+              </div>
+              <div>
+                <dd>{s.rightTotal}</dd>
+                <dt>{t('over.right')}</dt>
+              </div>
+              <div>
+                <dd>{s.longestStreak}</dd>
+                <dt>{t('over.streak')}</dt>
+              </div>
+            </dl>
           </div>
-          <p className="best-line">{s.newBest ? t('over.newBest') : t('over.best', { n: num(s.best.score) })}</p>
-          <dl className="stats">
-            <div>
-              <dd>{s.level}</dd>
-              <dt>{t('over.level')}</dt>
-            </div>
-            <div>
-              <dd>{s.rightTotal}</dd>
-              <dt>{t('over.right')}</dt>
-            </div>
-            <div>
-              <dd>{s.longestStreak}</dd>
-              <dt>{t('over.streak')}</dt>
-            </div>
-          </dl>
-          <p className="prompt" data-testid="question">
-            {nudge ?? t('over.ask')}
-          </p>
+          <div className="band">
+            {!nudge && <p>{t('over.title')}</p>}
+            <p className="prompt" data-testid="question">
+              {nudge ?? t('over.ask')}
+            </p>
+          </div>
         </div>
       );
 
     case 'ready': {
       const fresh = freshKinds(s);
+      const ask = (
+        <p className="prompt" data-testid="question">
+          {s.waiting ? t('ready.waiting') : s.boss ? t('ready.dare') : t('ready.ask')}
+        </p>
+      );
+      if (s.boss)
+        return (
+          <div className="panel face-boss">
+            <div className="art-box">
+              <span className="rays" />
+              <Sign id={s.boss} />
+            </div>
+            <div className="band">
+              <h2>{t(`boss.${s.boss}`)}</h2>
+              <p>{t(`boss.${s.boss}.rule`)}</p>
+              {ask}
+            </div>
+          </div>
+        );
       return (
         <div className="panel face-ready">
-          <h2>{t('ready.level', { n: s.level })}</h2>
-          {s.boss ? (
-            <div className="boss-intro">
-              <Host id={s.boss} mood="smug" />
-              <h3>{t(`boss.${s.boss}`)}</h3>
-              <p className="rule">{t(`boss.${s.boss}.rule`)}</p>
-            </div>
-          ) : (
-            <div className="deck-intro">
-              <p>{fresh.length > 0 ? t('ready.new') : t('ready.same')}</p>
-              {fresh.length > 0 ? <Kinds kinds={fresh} t={t} /> : <Deck kinds={KIND_IDS.filter((k) => KINDS[k].from <= s.level)} />}
-            </div>
-          )}
-          <p className="prompt" data-testid="question">
-            {s.waiting ? t('ready.waiting') : s.boss ? t('ready.dare') : t('ready.ask')}
-          </p>
+          <div className="art-box">
+            <h2>{t('ready.level', { n: s.level })}</h2>
+            <p>{fresh.length > 0 ? t('ready.new') : t('ready.same')}</p>
+            {fresh.length > 0 ? <Kinds kinds={fresh} t={t} /> : <Deck kinds={KIND_IDS.filter((k) => KINDS[k].from <= s.level)} />}
+          </div>
+          <div className="band">{ask}</div>
         </div>
       );
     }
@@ -158,15 +171,19 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
       const id = s.offers[s.offerIndex];
       return (
         <div className="panel face-perk" data-testid="perk" data-perk={id}>
-          <span className="rays" />
-          <span className="tag">{t(`rarity.${PERKS[id].rarity}`)}</span>
-          <PerkIcon id={id} />
-          <h2>{t(`perk.${id}`)}</h2>
-          <p className="does">{t(`perk.${id}.does`)}</p>
-          <p className="prompt" data-testid="question">
-            {t('reward.take')}
-          </p>
-          <span className="foil" />
+          <div className="art-box">
+            <span className="rays" />
+            <PerkIcon id={id} />
+            <span className="foil" />
+            <span className="tag">{t(`rarity.${PERKS[id].rarity}`)}</span>
+          </div>
+          <div className="band">
+            <h2>{t(`perk.${id}`)}</h2>
+            <p>{t(`perk.${id}.does`)}</p>
+            <p className="prompt" data-testid="question">
+              {t('reward.take')}
+            </p>
+          </div>
         </div>
       );
     }
@@ -179,11 +196,8 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
           <span className="corner top">
             <KindGlyph kind={card.kind} />
           </span>
-          <span className="corner bottom">
-            <KindGlyph kind={card.kind} />
-          </span>
           {isNew && <span className="tag">{t('card.new')}</span>}
-          {s.boss === 'echo' && <span className="tag echo">{t(s.previous ? 'card.previous' : 'card.remember')}</span>}
+          {s.boss === 'echo' && <span className="tag">{t(s.previous ? 'card.previous' : 'card.remember')}</span>}
           <div className="art-box">
             <div
               className={`art-hold ${s.boss === 'dizzy' ? 'is-dizzy' : ''}`}
@@ -197,9 +211,11 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
               </div>
             )}
           </div>
-          <p className="prompt" data-testid="question">
-            {sentence(t(card.prompt.key, card.prompt.params))}
-          </p>
+          <div className="band">
+            <p className="prompt" data-testid="question">
+              {sentence(t(card.prompt.key, card.prompt.params))}
+            </p>
+          </div>
         </div>
       );
     }

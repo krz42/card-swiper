@@ -1,17 +1,17 @@
 import type { ReactNode } from 'react';
 import type { PerkId } from '../game/perks';
 
-const INK = '#1a1423';
-const CREAM = '#fff6e6';
-const RED = '#ff4d5e';
-const GOLD = '#ffc233';
-const GREEN = '#35d07f';
-const BLUE = '#4fb3ff';
-const PINK = '#ff8fb8';
+const INK = '#170b20';
+const CREAM = '#fffaf0';
+const RED = '#ff2e5b';
+const GOLD = '#ffd21f';
+const GREEN = '#12d6a0';
+const BLUE = '#19cfe0';
+const PINK = '#ff4d97';
 
 const HEART = 'M32 54C8 38 6 24 12 16C18 8 28 10 32 19C36 10 46 8 52 16C58 24 56 38 32 54Z';
-const line = { fill: 'none', stroke: INK, strokeWidth: 4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-const solid = (fill: string) => ({ fill, stroke: INK, strokeWidth: 3.5, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const });
+const line = { fill: 'none', stroke: INK, strokeWidth: 4, strokeLinecap: 'square' as const, strokeLinejoin: 'miter' as const };
+const solid = (fill: string) => ({ fill, stroke: INK, strokeWidth: 3.5, strokeLinejoin: 'miter' as const, strokeLinecap: 'square' as const });
 
 const ICONS: Record<PerkId, ReactNode> = {
   spareHeart: (

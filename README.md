@@ -1,7 +1,7 @@
 # Card Swiper
 
 A yes-or-no card game for the browser, built like a roguelite. Every card asks something: is the sum right, are all the faces
-the same, do the dice add up to nine? Swipe right for **yes**, left for **no**, before your heart runs out of time.
+the same, do the dice add up to nine? Swipe right for **yes**, left for **no**, before the line around the card burns down.
 
 Play: https://krz42.github.io/card-swiper/
 

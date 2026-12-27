@@ -1,6 +1,6 @@
 // Words of the game. One JSON file per language; en.json is the complete list of keys (checked in i18n.test.ts).
 // A key may have plural forms: "key_one", "key_few", "key_many", "key_other", chosen by the parameter `n`.
-// A parameter that starts with "@" is a key itself and is translated too.
+// A parameter that starts with "@" is a key itself and is translated too; "w_be" fills {w} in Belarusian only.
 
 import type { Lang, Msg } from '../game/cards';
 import en from './en.json';
@@ -22,7 +22,7 @@ export function translator(lang: Lang): T {
   const t: T = (key, params = {}) => {
     const text = words[key] ?? words[`${key}_${plurals[lang].select(Number(params.n))}`] ?? words[`${key}_other`] ?? key;
     const filled = text.replace(/\{(\w+)\}/g, (_, name) => {
-      const v = String(params[name] ?? '');
+      const v = String(params[name] ?? params[`${name}_${lang}`] ?? '');
       return v.startsWith('@') ? t(v.slice(1)) : v;
     });
     return filled;

@@ -3,9 +3,9 @@
 import type { Art, Face, KindId, Lang, Shape } from '../game/cards';
 import type { T } from '../i18n';
 
-const INK = '#1a1423';
-const CREAM = '#fff6e6';
-const INK_COLOURS = { yellow: '#ffd91f', blue: '#2563ff', white: '#ffffff', black: '#1a1423' } as const;
+const INK = '#170b20';
+const CREAM = '#fffaf0';
+const INK_COLOURS = { yellow: '#ffd21f', blue: '#1f6bff', white: '#ffffff', black: '#170b20' } as const;
 
 export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
   switch (art.type) {
@@ -16,7 +16,6 @@ export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
     case 'polygon':
       return (
         <svg viewBox="-1.2 -1.2 2.4 2.4" className="art">
-          <polygon points={art.points.map((p) => p.join()).join(' ')} transform="translate(0.05 0.07)" fill={INK} opacity="0.25" />
           <polygon points={art.points.map((p) => p.join()).join(' ')} fill={CREAM} stroke={INK} strokeWidth="0.07" strokeLinejoin="miter" />
         </svg>
       );
@@ -45,11 +44,11 @@ export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
     case 'meta':
       return (
         <svg viewBox="0 0 100 70" className="art art-wide">
-          <path d="M4 36Q50 -16 96 36Q50 86 4 36Z" fill={CREAM} stroke={INK} strokeWidth="5" />
+          <path d="M3 35L28 8H72L97 35L72 62H28Z" fill={CREAM} stroke={INK} strokeWidth="5" />
           <g className="meta-pupil">
-            <circle cx="50" cy="35" r="20" fill="var(--accent)" stroke={INK} strokeWidth="4" />
-            <circle cx="50" cy="35" r="9" fill={INK} />
-            <circle cx="57" cy="27" r="5" fill={CREAM} />
+            <path d="M42 16H58L69 27V43L58 54H42L31 43V27Z" fill="var(--accent)" stroke={INK} strokeWidth="4" />
+            <path d="M42 27H58V43H42Z" fill={INK} />
+            <path d="M54 22H62V30H54Z" fill={CREAM} />
           </g>
         </svg>
       );
@@ -103,12 +102,12 @@ function BigWord({ text, colour, printed = false }: { text: string; colour: stri
 }
 
 function ShapePath({ shape, fill }: { shape: Shape; fill: string }) {
-  const p = { fill, stroke: INK, strokeWidth: 0.1, strokeLinejoin: 'round' as const };
+  const p = { fill, stroke: INK, strokeWidth: 0.1, strokeLinejoin: 'miter' as const };
   switch (shape) {
     case 'circle':
       return <circle r="0.46" {...p} />;
     case 'square':
-      return <rect x="-0.4" y="-0.4" width="0.8" height="0.8" rx="0.04" {...p} />;
+      return <rect x="-0.4" y="-0.4" width="0.8" height="0.8" {...p} />;
     case 'triangle':
       return <polygon points="0,-0.5 0.48,0.36 -0.48,0.36" {...p} />;
     case 'star':
@@ -125,48 +124,34 @@ function ShapePath({ shape, fill }: { shape: Shape; fill: string }) {
   }
 }
 
-const SKINS = ['#ffd23f', '#ff9db0', '#9be37a', '#86cdff', '#ffb066'];
+const SKINS = ['#ffd21f', '#ff5c9d', '#2fd6c6', '#6fa8ff', '#ff8a3c'];
+const HEAD = 'M30 8H70L92 30V70L70 92H30L8 70V30Z';
 
 function FaceDrawing({ f }: { f: Face }) {
-  const line = { fill: 'none', stroke: INK, strokeWidth: 5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const line = { fill: 'none', stroke: INK, strokeWidth: 6, strokeLinejoin: 'miter' as const };
   return (
     <>
-      {f.extra === 3 && <path d="M38 10Q44 -6 50 8Q56 -8 63 9" {...line} />}
-      <circle cx="50" cy="50" r="42" fill={SKINS[f.skin]} stroke={INK} strokeWidth="5" />
-      {f.extra === 1 && (
-        <g fill="#ff5d5d" opacity="0.65">
-          <circle cx="20" cy="58" r="8" />
-          <circle cx="80" cy="58" r="8" />
-        </g>
-      )}
-      {f.extra === 2 && <path d="M24 25L42 30M76 25L58 30" {...line} />}
-      {f.eyes === 0 && (
-        <g fill={INK}>
-          <circle cx="34" cy="43" r="6.5" />
-          <circle cx="66" cy="43" r="6.5" />
-        </g>
-      )}
+      {f.extra === 3 && <path d="M30 12L36 -7L46 7L52 -10L60 7L71 -6L70 12Z" fill={INK} />}
+      <path d={HEAD} fill={SKINS[f.skin]} />
+      <path d="M50 8H70L92 30V70L70 92H50Z" fill={INK} opacity="0.13" />
+      <path d={HEAD} fill="none" stroke={INK} strokeWidth="5" />
+      {f.extra === 1 && <path d="M13 54H25V66H13ZM75 54H87V66H75Z" fill={CREAM} opacity="0.85" />}
+      {f.extra === 2 && <path d="M22 22L44 31M78 22L56 31" {...line} />}
+      {f.eyes === 0 && <path d="M27 36H41V50H27ZM59 36H73V50H59Z" fill={INK} />}
       {f.eyes === 1 && (
-        <g stroke={INK} strokeWidth="4">
-          <circle cx="34" cy="43" r="11" fill={CREAM} />
-          <circle cx="66" cy="43" r="11" fill={CREAM} />
-          <circle cx="36" cy="45" r="3" fill={INK} />
-          <circle cx="68" cy="45" r="3" fill={INK} />
-        </g>
-      )}
-      {f.eyes === 2 && <path d="M25 46Q34 32 43 46M57 46Q66 32 75 46" {...line} />}
-      {f.eyes === 3 && (
         <>
-          <circle cx="34" cy="43" r="6.5" fill={INK} />
-          <path d="M57 44H76" {...line} />
+          <path d="M23 33H44V54H23ZM56 33H77V54H56Z" fill={CREAM} stroke={INK} strokeWidth="4" />
+          <path d="M33 43H41V51H33ZM66 43H74V51H66Z" fill={INK} />
         </>
       )}
-      {f.eyes === 4 && <path d="M27 36L41 50M41 36L27 50M59 36L73 50M73 36L59 50" {...line} />}
-      {f.mouth === 0 && <path d="M32 64Q50 82 68 64" {...line} />}
-      {f.mouth === 1 && <path d="M30 62H70Q68 84 50 84Q32 84 30 62Z" fill={INK} stroke={INK} strokeWidth="4" strokeLinejoin="round" />}
-      {f.mouth === 2 && <path d="M35 69H65" {...line} />}
-      {f.mouth === 3 && <circle cx="50" cy="70" r="8.5" fill={INK} />}
-      {f.mouth === 4 && <path d="M33 76Q50 58 67 76" {...line} />}
+      {f.eyes === 2 && <path d="M23 49L34 36L45 49M55 49L66 36L77 49" {...line} />}
+      {f.eyes === 3 && <path d="M27 36H41V50H27ZM56 40H77V46H56Z" fill={INK} />}
+      {f.eyes === 4 && <path d="M26 36L42 52M42 36L26 52M58 36L74 52M74 36L58 52" {...line} />}
+      {f.mouth === 0 && <path d="M30 64L40 75H60L70 64" {...line} />}
+      {f.mouth === 1 && <path d="M28 62H72L64 82H36ZM36 62V69H64V62Z" fill={INK} fillRule="evenodd" />}
+      {f.mouth === 2 && <path d="M33 71H67" {...line} />}
+      {f.mouth === 3 && <path d="M42 62H58V80H42Z" fill={INK} />}
+      {f.mouth === 4 && <path d="M31 78L41 66H59L69 78" {...line} />}
     </>
   );
 }
@@ -185,16 +170,17 @@ function Faces({ faces }: { faces: Face[] }) {
   );
 }
 
+const DIAL = 'M-21 -50H21L50 -21V21L21 50H-21L-50 21V-21Z';
+
 function Clock({ hour, minute }: { hour: number; minute: number }) {
   const hand = (turn: number, length: number, width: number, colour: string) => (
-    <line x1="0" y1={length * 0.18} x2="0" y2={-length} stroke={colour} strokeWidth={width} strokeLinecap="round" transform={`rotate(${turn})`} />
+    <line x1="0" y1={length * 0.18} x2="0" y2={-length} stroke={colour} strokeWidth={width} transform={`rotate(${turn})`} />
   );
   return (
     <svg viewBox="-56 -56 112 112" className="art">
-      <circle cy="4" r="50" fill={INK} opacity="0.25" />
-      <circle r="50" fill={CREAM} stroke={INK} strokeWidth="6" />
+      <path d={DIAL} fill={CREAM} stroke={INK} strokeWidth="6" />
       {Array.from({ length: 12 }, (_, i) =>
-        i % 3 ? <line key={i} y1="-42" y2="-36" stroke={INK} strokeWidth="4" strokeLinecap="round" transform={`rotate(${i * 30})`} /> : null,
+        i % 3 ? <line key={i} y1="-42" y2="-36" stroke={INK} strokeWidth="4" transform={`rotate(${i * 30})`} /> : null,
       )}
       {[12, 3, 6, 9].map((n, i) => (
         <text key={n} x={[0, 35, 0, -35][i]} y={[-35, 0, 35, 0][i]} className="clock-number" textAnchor="middle" dominantBaseline="central">
@@ -202,8 +188,8 @@ function Clock({ hour, minute }: { hour: number; minute: number }) {
         </text>
       ))}
       {hand((hour % 12) * 30 + minute / 2, 17, 8, INK)}
-      {hand(minute * 6, 27, 5, '#e02440')}
-      <circle r="4.5" fill={INK} />
+      {hand(minute * 6, 27, 5, '#ff2e5b')}
+      <rect x="-5" y="-5" width="10" height="10" fill={INK} />
     </svg>
   );
 }
@@ -221,7 +207,7 @@ function Twin({ cells, turnA, turnB, mirrored }: Extract<Art, { type: 'twin' }>)
   return (
     <svg viewBox="-5 -2.6 10 5.2" className="art art-wide">
       <g transform={`translate(-2.5 0) rotate(${turnA})`}>{piece(CREAM)}</g>
-      <line y1="-2" y2="2" stroke={INK} strokeWidth="0.1" strokeDasharray="0.05 0.3" strokeLinecap="round" />
+      <line y1="-2" y2="2" stroke={INK} strokeWidth="0.1" strokeDasharray="0.2 0.2" />
       <g transform={`translate(2.5 0) rotate(${turnB}) scale(${mirrored ? -1 : 1} 1)`}>{piece('var(--accent)')}</g>
     </svg>
   );
@@ -248,10 +234,10 @@ function Dice({ dice }: { dice: number[] }) {
         const [x, y, turn] = DICE_PLACES[dice.length][i];
         return (
           <g key={i} transform={`translate(${x} ${y}) rotate(${turn})`}>
-            <rect x="-22" y="-18" width="44" height="44" rx="9" fill={INK} opacity="0.3" />
-            <rect x="-22" y="-22" width="44" height="44" rx="9" fill={CREAM} stroke={INK} strokeWidth="4" />
+            <path d="M-22 -22H22V22H-22Z" transform="translate(5 5)" fill={INK} opacity="0.85" />
+            <rect x="-22" y="-22" width="44" height="44" fill={CREAM} stroke={INK} strokeWidth="4" />
             {PIPS[n].map(([px, py], j) => (
-              <circle key={j} cx={px * 11} cy={py * 11} r={n === 1 ? 6.5 : 4.6} fill={n === 1 ? '#e02440' : INK} />
+              <rect key={j} x={px * 12 - 4.5} y={py * 12 - 4.5} width="9" height="9" fill={n === 1 ? '#ff2e5b' : INK} />
             ))}
           </g>
         );
@@ -265,7 +251,7 @@ function Stairs({ numbers }: { numbers: number[] }) {
     <svg viewBox="0 0 120 112" className="art">
       {numbers.map((n, i) => (
         <g key={i} transform={`translate(${i * 19} ${i * 22})`}>
-          <rect x="2" y="2" width="40" height="20" rx="5" fill={i % 2 ? 'var(--accent)' : CREAM} stroke={INK} strokeWidth="3" />
+          <rect x="2" y="2" width="40" height="20" fill={i % 2 ? 'var(--accent)' : CREAM} stroke={INK} strokeWidth="3" />
           <text x="22" y="12.8" className="stair-number" textAnchor="middle" dominantBaseline="central">
             {n}
           </text>
@@ -277,22 +263,22 @@ function Stairs({ numbers }: { numbers: number[] }) {
 
 /** The small sign of a kind: in the corners of its cards and in the list of new cards. */
 export function KindGlyph({ kind }: { kind: KindId }) {
-  const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'square' as const, strokeLinejoin: 'miter' as const };
   const d: Record<KindId, string> = {
     sum: 'M12 5V19M5 12H19',
     parity: 'M8 5V19M16 5V19',
     than: 'M7 5L17 12L7 19',
     versus: 'M9 6L3 12L9 18M15 6L21 12L15 18',
-    faces: 'M8.5 9V10M15.5 9V10M7.5 14.5Q12 19 16.5 14.5M12 2.5A9.5 9.5 0 1 1 11.9 2.5',
+    faces: 'M8.5 9V9.5M15.5 9V9.5M8 15H16M7.5 3H16.5L21 7.5V16.5L16.5 21H7.5L3 16.5V7.5Z',
     corners: 'M12 3L21 10L17.5 20.5H6.5L3 10Z',
     count: 'M7 7V7.1M17 7V7.1M12 12V12.1M7 17V17.1M17 17V17.1',
-    ink: 'M12 3Q19 12 18 15.5A6.2 6.2 0 0 1 6 15.5Q5 12 12 3Z',
-    clock: 'M12 7V12L15.5 14M12 2.5A9.5 9.5 0 1 1 11.9 2.5',
+    ink: 'M12 3L18.5 12V17L15 21H9L5.5 17V12Z',
+    clock: 'M12 7.5V12H15.5M7.5 3H16.5L21 7.5V16.5L16.5 21H7.5L3 16.5V7.5Z',
     twin: 'M4 5V19H9M20 5V19H15',
     dice: 'M4 4H20V20H4ZM9 9V9.1M15 15V15.1',
     word: 'M9 6L3 12L9 18M3.5 12H20.5M15 6L21 12L15 18',
     steps: 'M3 6H8V11H13V16H18V21',
-    meta: 'M2.5 12Q12 2 21.5 12Q12 22 2.5 12ZM12 11.5V12.5',
+    meta: 'M2.5 12L8 6H16L21.5 12L16 18H8ZM12 11.8V12.2',
   };
   return (
     <svg viewBox="0 0 24 24" className="glyph" aria-hidden>

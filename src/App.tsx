@@ -2,8 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import {
   canAnswer,
   canMaybe,
-  combo,
-  comboEvery,
   inRun,
   isDanger,
   isHidden,
@@ -16,15 +14,15 @@ import {
   type GameState,
   type Side,
 } from './game/engine';
-import { PERKS, type PerkId } from './game/perks';
+import { PERKS } from './game/perks';
 import { browserLang, numberFormat, translator } from './i18n';
 import { loadGame, loadSettings, saveBest, saveRun, saveSettings, type Settings } from './storage';
 import { paletteFor, startBackdrop, type Backdrop } from './fx/backdrop';
 import { startParticles, type Particles } from './fx/particles';
 import { sense, soundsFor, wakeSound } from './fx/sound';
 import { CardFace, cardColour, spoken, type Words } from './ui/CardFace';
+import { Answer, type Reply } from './ui/Answer';
 import { Hearts } from './ui/Hearts';
-import { Host, Paws, type Mood } from './ui/Host';
 import { Menu } from './ui/Menu';
 import { PerkIcon } from './ui/PerkIcon';
 import { SwipeCard } from './ui/SwipeCard';
@@ -39,26 +37,17 @@ interface Ghost {
   y: number;
 }
 
-/** A short word above the table: points on one side, what went wrong in the host's bubble. */
-interface Note {
-  key: number;
-  kind: 'points' | 'truth';
-  main: string;
-  extra: string | null;
-}
-
-const YES_COLOURS = ['#35d07f', '#ffd23f', '#fff6e6', '#7ff0b4'];
-const HEART_COLOURS = ['#ff4d5e', '#ff8a96', '#c21f3a'];
-/** Perks that fit under the table; the menu lists them all. */
-const TRAY = 7;
+const YES_COLOURS = ['#19e3e6', '#ffd21f', '#f4e9d2', '#ff2e88'];
+const HEART_COLOURS = ['#ff2e5b', '#ff7fae', '#8f0f63'];
+/** How long the end of the sentence stays, in ms, unless the next answer replaces it. */
+const REPLY_TIME = 2800;
 const calmQuery = matchMedia('(prefers-reduced-motion: reduce)');
 
 export default function App() {
   const [state, dispatch] = useReducer(reduce, undefined, () => loadGame((Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0));
   const [settings, setSettings] = useState(loadSettings);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [note, setNote] = useState<Note | null>(null);
-  const [mood, setMood] = useState<Mood>('calm');
+  const [reply, setReply] = useState<Reply | null>(null);
   const [menu, setMenu] = useState<'closed' | 'open' | 'restart'>(state.paused ? 'open' : 'closed');
 
   const lang = settings.lang ?? browserLang(navigator.languages);
@@ -167,7 +156,6 @@ export default function App() {
   }, []);
 
   const onLean = useCallback((lean: number) => {
-    stack.current?.style.setProperty('--look', String(lean));
     if (backdrop.current) backdrop.current.lean = lean;
   }, []);
 
@@ -197,18 +185,14 @@ export default function App() {
       const b = backdrop.current;
       switch (e.type) {
         case 'right': {
-          setMood('glad');
-          const extra = e.comboUp ? t('fb.combo', { n: e.combo }) : e.quick ? t('fb.quick') : null;
-          setNote({ key, kind: 'points', main: `+${num(e.points)}`, extra });
+          setReply({ key, right: true, fact: e.fact, said: null, gain: `+${num(e.points)}${e.combo > 1 ? `  ×${e.combo}` : ''}` });
           bits?.burst(cx, cy, e.comboUp ? 44 : 16, YES_COLOURS, 'paper', e.comboUp ? 1.7 : 1.35);
           if (b) b.kick = Math.max(b.kick, e.comboUp ? 1 : 0.35);
           break;
         }
         case 'wrong': {
-          setMood('smug');
-          const main = e.saved ? t(`fb.${e.saved}`) : e.truth ? t(e.truth.key, e.truth.params) : e.timeout ? t('fb.time') : null;
-          setNote(main ? { key, kind: 'truth', main, extra: null } : null);
-          bits?.burst(hx, hy, e.saved ? 10 : 22, e.saved ? ['#4fb3ff', '#fff6e6'] : HEART_COLOURS, e.saved ? 'dot' : 'heart', 0.8);
+          setReply({ key, right: false, fact: e.fact, said: e.said, gain: e.saved ? t(`fb.${e.saved}`) : e.timeout ? t('fb.time') : null });
+          bits?.burst(hx, hy, e.saved ? 10 : 22, e.saved ? ['#19e3e6', '#f4e9d2'] : HEART_COLOURS, e.saved ? 'dot' : 'heart', 0.8);
           if (!e.saved && !calmQuery.matches)
             table.current?.animate(
               [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })),
@@ -220,18 +204,18 @@ export default function App() {
           bits?.burst(hx, hy, 12, HEART_COLOURS, 'heart', 0.5);
           break;
         case 'level':
-          bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd23f', '#ff8fb8', '#5cc8ff', '#35d07f', '#fff6e6'], 'paper', 2);
+          bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd21f', '#ff2e88', '#19e3e6', '#f4e9d2'], 'paper', 2);
           if (b) b.kick = 1;
           break;
         case 'took':
-          bits?.burst(cx, cy, 24, ['#ffd23f', '#fff6e6'], 'dot', 1.8);
+          bits?.burst(cx, cy, 24, ['#ffd21f', '#f4e9d2'], 'dot', 1.8);
           if (b) b.kick = 1;
           break;
         case 'over':
-          if (e.newBest) bits?.burst(cx, cy, 90, ['#ffd23f', '#fff6e6', '#ff8fb8'], 'paper', 2.1);
+          if (e.newBest) bits?.burst(cx, cy, 90, ['#ffd21f', '#f4e9d2', '#ff2e88'], 'paper', 2.1);
           break;
         case 'begin':
-          setNote(null);
+          setReply(null);
           break;
       }
     };
@@ -239,16 +223,11 @@ export default function App() {
   }, [state.seq, state.events, state.streak]);
 
   useEffect(() => {
-    // After the last mistake the host keeps telling what was true.
-    if (!note || (note.kind === 'truth' && over)) return;
-    const timer = setTimeout(() => setNote(null), note.kind === 'truth' ? 1900 : 900);
+    // After the last mistake the truth stays: it ended the run.
+    if (!reply || (!reply.right && over)) return;
+    const timer = setTimeout(() => setReply(null), REPLY_TIME);
     return () => clearTimeout(timer);
-  }, [note, over]);
-  useEffect(() => {
-    if (mood === 'calm') return;
-    const timer = setTimeout(() => setMood('calm'), 1100);
-    return () => clearTimeout(timer);
-  }, [mood, state.serial]);
+  }, [reply, over]);
 
   const bossAhead = state.phase === 'ready' && state.boss !== null;
   useEffect(() => {
@@ -339,27 +318,25 @@ export default function App() {
 
   const run = inRun(state);
   const playing = state.phase === 'playing';
-  const times = combo(state);
-  const every = comboEvery(state);
-  const cards = levelCards(state);
+  const under = playing ? levelCards(state) - state.done - 1 : 3;
   const tell = tellSide(state);
   const hidden = isHidden(state);
-  const hostId = state.boss && !over ? state.boss : 'dealer';
-  const hostMood: Mood = mood !== 'calm' ? mood : beating ? 'nervous' : 'calm';
-  const owned = [...new Set(state.perks)] as PerkId[];
   const left = mirrored ? 'yes' : 'no';
   const right = mirrored ? 'no' : 'yes';
 
-  const says =
-    note?.kind === 'truth'
-      ? note.main
-      : state.phase === 'reward'
-        ? state.boss
-          ? t('reward.boss')
-          : state.mistakes === 0
-            ? t('reward.perfect')
-            : t('reward.cleared', { n: state.level })
-        : null;
+  /** A quiet line for the place above the card while no answer stands there. */
+  const line =
+    state.phase === 'reward'
+      ? state.boss
+        ? t('reward.boss')
+        : state.mistakes === 0
+          ? t('reward.perfect')
+          : t('reward.cleared', { n: state.level })
+      : playing && state.boss
+        ? t(state.boss === 'echo' && !state.previous ? 'hint.remember' : `boss.${state.boss}.rule`)
+        : playing && state.done === 0 && canMaybe(state)
+          ? t('hint.maybe')
+          : null;
 
   const answerButton = (side: 'left' | 'right') => {
     const yes = (side === 'left' ? left : right) === 'yes';
@@ -387,65 +364,38 @@ export default function App() {
       <div className={`app phase-${state.phase}`} data-phase={state.phase} data-level={state.level} data-boss={state.boss ?? ''} inert={menu !== 'closed'}>
         <header className="hud">
           {run ? (
-            <div className="score-box">
-              <span className="label">{t('hud.score')}</span>
-              <span className="score" data-testid="score">
-                {num(state.score)}
-              </span>
+            <div className="level" key={`${state.level}`}>
+              <span>{state.boss ? t(`boss.${state.boss}`) : t('hud.levelWord')}</span>
+              <b>{state.level}</b>
             </div>
           ) : (
-            <div className="score-box">
-              <span className="title">{t('app.title')}</span>
-              {state.phase === 'start' && state.best.score > 0 && (
-                <span className="label" data-testid="best">
-                  {t('over.best', { n: num(state.best.score) })}
-                </span>
-              )}
+            <div className="level title">
+              <b>{t('app.title')}</b>
+              {state.phase === 'start' && state.best.score > 0 && <span data-testid="best">{t('over.best', { n: num(state.best.score) })}</span>}
             </div>
           )}
-          {run && (
-            <div className={`combo ${times > 1 ? 'on' : ''}`} key={times} aria-label={t('fb.combo', { n: times })}>
-              <b>×{times}</b>
-              <span className="combo-steps">
-                {Array.from({ length: every }, (_, i) => (
-                  <i key={i} className={i < state.streak % every ? 'on' : ''} />
-                ))}
-              </span>
-            </div>
-          )}
-          <button className="menu-button" onClick={() => openMenu()} aria-label={t('hud.menu')}>
-            <svg viewBox="0 0 24 24" aria-hidden>
-              {run ? (
-                <path d="M8 5V19M16 5V19" />
-              ) : (
-                <path d="M4 8H11M17 8H20M4 16H7M13 16H20M14 5.5A2.5 2.5 0 1 1 13.9 5.5M10 13.5A2.5 2.5 0 1 1 9.9 13.5" className="thin" />
-              )}
-            </svg>
-          </button>
-        </header>
-
-        <div className="status" ref={hearts}>
-          {run && (
-            <>
+          <div className="life" ref={hearts}>
+            {run && (
               <Hearts
                 hearts={state.hearts}
                 max={state.maxHearts}
-                time={playing ? share : null}
                 danger={beating}
                 beat={Math.max(0.28, Math.min(0.65, share * 1.5))}
                 label={t('hud.hearts', { n: state.hearts, max: state.maxHearts })}
               />
-              <div className="level">
-                <span>{state.boss ? `${t('hud.boss')}: ${t(`boss.${state.boss}`)}` : t('hud.level', { n: state.level })}</span>
-                <span className="pips" aria-label={`${state.done} / ${cards}`}>
-                  {Array.from({ length: cards }, (_, i) => (
-                    <i key={i} className={i < state.done ? 'on' : i === state.done && playing ? 'now' : ''} />
-                  ))}
+            )}
+            <button className="menu-button" onClick={() => openMenu()} aria-label={t('hud.menu')}>
+              {run && (
+                <span className="score" data-testid="score">
+                  {num(state.score)}
                 </span>
-              </div>
-            </>
-          )}
-        </div>
+              )}
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <path d={run ? 'M7 4H11V20H7ZM14 4H18V20H14Z' : 'M3 6H21V9H3ZM3 15H21V18H3ZM13 3H18V12H13ZM6 12H11V21H6Z'} />
+              </svg>
+            </button>
+          </div>
+        </header>
 
         <div className="unseen" aria-live="assertive">
           {menu === 'closed' && spoken(state, words)}
@@ -453,15 +403,14 @@ export default function App() {
 
         <main className="table" ref={table}>
           <div className="stack" ref={stack}>
-            {!bossAhead && <Host id={hostId} mood={hostMood} key={hostId} />}
-            {says && (
-              <div className="bubble" key={note?.kind === 'truth' ? note.key : state.level} role="status">
-                {says}
-              </div>
-            )}
+            <div className="above">
+              {reply ? <Answer key={reply.key} reply={reply} t={t} /> : line && <p className={`line ${state.phase === 'reward' ? 'loud' : ''}`}>{line}</p>}
+            </div>
             <div className="deck">
-              <span className="back b1" />
-              <span className="back b2" />
+              {/* What is left of the level lies under the card. */}
+              {Array.from({ length: under }, (_, i) => (
+                <span key={i} className="under" style={{ ['--i' as string]: under - i }} />
+              ))}
               {state.phase === 'start' && (
                 <div className="fan" aria-hidden>
                   <i className="c-faces" />
@@ -477,8 +426,8 @@ export default function App() {
                 onLean={onLean}
                 canSwipeUp={canMaybe(state)}
                 stamps={{
-                  left: <Stamp yes={left === 'yes'} text={t(left)} />,
-                  right: <Stamp yes={right === 'yes'} text={t(right)} />,
+                  left: <Stamp yes={left === 'yes'} text={`${t(left)}${playing ? ', …' : ''}`} />,
+                  right: <Stamp yes={right === 'yes'} text={`${t(right)}${playing ? ', …' : ''}`} />,
                   up: <span className="is-maybe">{t('maybe')}</span>,
                 }}
               >
@@ -502,50 +451,24 @@ export default function App() {
                   </div>
                 </div>
               ))}
-              {!bossAhead && <Paws id={hostId} />}
             </div>
-            {note?.kind === 'points' && (
-              <div className="points" key={note.key} aria-hidden>
-                <b>{note.main}</b>
-                {note.extra && <span>{note.extra}</span>}
-              </div>
-            )}
           </div>
         </main>
 
-        <div className="tray">
-          {state.phase === 'reward' ? (
-            <div className="offers">
-              {state.offers.map((id, i) => (
-                <button key={id} className={`token c-${PERKS[id].rarity}`} aria-pressed={i === state.offerIndex} aria-label={t(`perk.${id}`)} onClick={() => showOffer(i)}>
-                  <PerkIcon id={id} />
-                </button>
-              ))}
-            </div>
-          ) : (
-            owned.length > 0 &&
-            state.phase !== 'start' && (
-              <button className="owned" onClick={() => openMenu()} aria-label={t('hud.perks', { n: state.perks.length })}>
-                {owned.length > TRAY && <span className="more">+{owned.length - TRAY}</span>}
-                {owned.slice(-TRAY).map((id) => {
-                  const n = state.perks.filter((p) => p === id).length;
-                  const spent = (id === 'phoenix' && state.phoenixUsed) || (playing && ((id === 'armour' && state.armourLeft === 0) || (id === 'maybe' && state.maybesLeft === 0)));
-                  return (
-                    <span key={id} className={`token small c-${PERKS[id].rarity} ${spent ? 'spent' : ''}`}>
-                      <PerkIcon id={id} />
-                      {n > 1 && <em>{n}</em>}
-                    </span>
-                  );
-                })}
+        {state.phase === 'reward' && (
+          <div className="offers">
+            {state.offers.map((id, i) => (
+              <button key={id} className={`token c-${PERKS[id].rarity}`} aria-pressed={i === state.offerIndex} aria-label={t(`perk.${id}`)} onClick={() => showOffer(i)}>
+                <PerkIcon id={id} />
               </button>
-            )
-          )}
-        </div>
+            ))}
+          </div>
+        )}
 
         <footer className="controls">
           {answerButton('left')}
-          {run && state.perks.includes('maybe') && (
-            <button className="answer is-maybe" onClick={() => swipe('up')} aria-disabled={!canMaybe(state) || !canAnswer(state)} data-testid="maybe">
+          {canMaybe(state) && (
+            <button className="answer is-maybe" onClick={() => swipe('up')} aria-disabled={!canAnswer(state)} data-testid="maybe">
               <span className="key" aria-hidden>
                 ↑
               </span>
@@ -555,6 +478,7 @@ export default function App() {
           {answerButton('right')}
         </footer>
       </div>
+      <div className="screen-lines" aria-hidden />
       {menu !== 'closed' && (
         <Menu state={state} words={words} settings={settings} onSettings={(s: Settings) => setSettings(s)} onClose={closeMenu} onRestart={restart} askRestart={menu === 'restart'} />
       )}

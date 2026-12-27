@@ -34,9 +34,17 @@ export const CONFIG = {
 export type Phase = 'start' | 'ready' | 'playing' | 'reward' | 'over';
 export type Side = 'left' | 'right' | 'up';
 
+/** What was true about the card that was answered; the words finish the player's sentence. */
+export interface Fact {
+  yes: boolean;
+  because: Msg;
+  /** Fibber wants the opposite of it. */
+  lie: boolean;
+}
+
 export type GameEvent =
-  | { type: 'right'; yes: boolean; points: number; combo: number; comboUp: boolean; quick: boolean; maybe: boolean }
-  | { type: 'wrong'; timeout: boolean; truth: Msg | null; saved: 'armour' | 'phoenix' | null }
+  | { type: 'right'; fact: Fact | null; points: number; combo: number; comboUp: boolean; quick: boolean; maybe: boolean }
+  | { type: 'wrong'; fact: Fact | null; /** What the player said; null when the time ran out. */ said: boolean | null; timeout: boolean; saved: 'armour' | 'phoenix' | null }
   | { type: 'healed' }
   | { type: 'level'; perfect: boolean; points: number; boss: BossId | null }
   | { type: 'took'; perk: PerkId }
@@ -182,6 +190,12 @@ export function wanted(s: GameState): boolean | null {
   if (!s.card) return null;
   if (s.boss === 'echo') return s.previous ? s.previous.answer : null;
   return s.boss === 'fibber' ? !s.card.answer : s.card.answer;
+}
+
+/** The truth behind the answer that is due: Echo asks about the card before. */
+function factOf(s: GameState): Fact | null {
+  const card = s.boss === 'echo' ? s.previous : s.card;
+  return card && { yes: card.answer, because: card.because, lie: s.boss === 'fibber' };
 }
 
 export function comboEvery(s: GameState): number {
@@ -375,18 +389,17 @@ function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
 
   let next = emit(
     { ...after, score: s.score + gain, longestStreak: Math.max(s.longestStreak, unbroken), rightTotal: s.rightTotal + 1 },
-    { type: 'right', yes, points: gain, combo: times, comboUp: times > combo(s), quick, maybe },
+    { type: 'right', fact: factOf(s), points: gain, combo: times, comboUp: times > combo(s), quick, maybe },
   );
   if (has(s, 'medic') && unbroken % CONFIG.medicEvery === 0) next = heal(next);
   return advance(next);
 }
 
-function answerWrong(s: GameState, timeout: boolean): GameState {
+function answerWrong(s: GameState, said: boolean | null): GameState {
   const armoured = s.armourLeft > 0;
   const phoenix = !armoured && s.hearts === 1 && has(s, 'phoenix') && !s.phoenixUsed;
   const hearts = armoured || phoenix ? s.hearts : s.hearts - 1;
-  // Fibber and Echo change what the right answer is; the plain truth of the card would only confuse.
-  const truth = s.boss === 'fibber' || s.boss === 'echo' ? null : (s.card?.truth ?? null);
+  const timeout = said === null;
   const next = emit(
     {
       ...s,
@@ -398,7 +411,7 @@ function answerWrong(s: GameState, timeout: boolean): GameState {
       unbroken: 0,
       streak: has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0,
     },
-    { type: 'wrong', timeout, truth, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
+    { type: 'wrong', fact: factOf(s), said, timeout, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
   );
   if (hearts === 0) return endRun(next);
   const after = advance(next);
@@ -469,7 +482,7 @@ function answer(s: GameState, side: Side): GameState {
     case 'playing': {
       const want = wanted(s);
       if (want === null) return remembered(s);
-      return want === yes ? answerRight(s, yes, false) : answerWrong(s, false);
+      return want === yes ? answerRight(s, yes, false) : answerWrong(s, yes);
     }
   }
 }
@@ -523,7 +536,7 @@ export function reduce(s: GameState, action: Action): GameState {
       const timeLeft = s.timeLeft - action.dt;
       if (timeLeft > 0) return { ...s, timeLeft, age: s.age + action.dt };
       const spent = { ...s, timeLeft: 0, age: s.limit };
-      return wanted(s) === null ? { ...remembered(spent), settle: CONFIG.settle.late } : answerWrong(spent, true);
+      return wanted(s) === null ? { ...remembered(spent), settle: CONFIG.settle.late } : answerWrong(spent, null);
     }
 
     case 'pause':

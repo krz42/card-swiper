@@ -1,27 +1,27 @@
-// The table: slow wet paint in the colours of the level, drawn by one small WebGL shader.
+// The table: poured paint in flat steps, in the colours of the level, drawn by one small WebGL shader.
 // Without WebGL the canvas stays empty and the plain colour of the page shows instead.
 
 type Rgb = [number, number, number];
 
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb;
 
-/** Deep, middle and bright paint. Levels go round `levels`; each boss has its own. */
+/** Night, body and flash of the paint. Levels go round `levels`; each boss has its own. */
 const PALETTES: { levels: string[][]; [boss: string]: string[] | string[][] } = {
   levels: [
-    ['#06252b', '#0b4a4e', '#12806f'],
-    ['#0a1536', '#153077', '#2a62c9'],
-    ['#2a0a1d', '#631536', '#b02b4c'],
-    ['#2a1105', '#6b310c', '#bd6417'],
-    ['#10240c', '#26541c', '#4f8f2a'],
-    ['#1c0f2b', '#432060', '#8240a0'],
+    ['#1a082b', '#8f0f63', '#07808f'],
+    ['#0b0f33', '#3b20a0', '#e0287a'],
+    ['#210a12', '#9c2420', '#ef9a18'],
+    ['#061d28', '#0b6d72', '#c21f6c'],
+    ['#160a33', '#6420a8', '#12b5b8'],
+    ['#240a1c', '#b01c55', '#f0702a'],
   ],
-  mirra: ['#0a1740', '#1c5ea8', '#d8487f'],
-  blink: ['#03202b', '#07586c', '#14bccb'],
-  ticktock: ['#2b0505', '#821212', '#ee4022'],
-  dizzy: ['#1d2203', '#5c6a06', '#c2c91a'],
-  fibber: ['#2b0719', '#8c1a55', '#f0559a'],
-  echo: ['#0b0b2b', '#2c2b80', '#7a77f2'],
-  over: ['#0d0b12', '#231c2e', '#43364f'],
+  mirra: ['#0c0f36', '#c42468', '#12a3b4'],
+  blink: ['#04202a', '#0a6f7c', '#ffd21f'],
+  ticktock: ['#26060c', '#a5141f', '#ff7a22'],
+  dizzy: ['#1b0b38', '#7a22b8', '#ffd21f'],
+  fibber: ['#260722', '#a01368', '#ff5a3c'],
+  echo: ['#08102e', '#2436a8', '#18b8c4'],
+  over: ['#0d0711', '#2c1236', '#6b1748'],
 };
 
 export function paletteFor(level: number, boss: string | null, over: boolean): Rgb[] {
@@ -45,13 +45,13 @@ void main() {
     w += vec2(sin(w.y * 1.15 + time * 0.23 + k * 1.7), cos(w.x * 1.05 - time * 0.19 + k * 2.3)) * 0.62;
   }
   float paint = 0.5 + 0.5 * sin(w.x * 0.9 + w.y * 0.7 + length(w - q) * 1.4);
-  float edge = 0.09;
-  vec3 c = mix(deep, mid, smoothstep(0.30 - edge, 0.30 + edge, paint));
-  c = mix(c, bright, smoothstep(0.80 - edge, 0.80 + edge, paint) * (0.62 + 0.5 * kick));
-  c += bright * 0.10 * smoothstep(0.02, 0.0, abs(paint - 0.30));
-  c *= 1.3 - 0.6 * smoothstep(0.3, 1.25, r);
+  // Flat steps instead of a soft gradient: a print, not a photo.
+  paint = floor(paint * 7.0) / 7.0;
+  vec3 c = mix(deep, mid, smoothstep(0.15, 0.6, paint));
+  c = mix(c, bright, smoothstep(0.62, 0.95, paint) * (0.85 + 0.3 * kick));
+  c *= 1.15 - 0.5 * smoothstep(0.2, 1.2, r);
   float side = clamp(p.x * sign(lean) * 1.6, 0.0, 1.0) * abs(lean);
-  c = mix(c, lean > 0.0 ? RIGHT : LEFT, side * 0.55);
+  c = mix(c, lean > 0.0 ? RIGHT : LEFT, side * 0.6);
   c = mix(c, vec3(0.75, 0.05, 0.12), danger * smoothstep(0.35, 1.1, r) * 0.6);
   gl_FragColor = vec4(c, 1.0);
 }`
@@ -103,8 +103,8 @@ export function startBackdrop(canvas: HTMLCanvasElement, calm: boolean): Backdro
   const u = Object.fromEntries(
     ['size', 'time', 'lean', 'danger', 'kick', 'spin', 'deep', 'mid', 'bright', 'rightColour', 'leftColour'].map((n) => [n, at(n)]),
   );
-  const YES = rgb('#23c878');
-  const NO = rgb('#ff3d55');
+  const YES = rgb('#12b886');
+  const NO = rgb('#ff2e5b');
   const now = b.palette.map((c) => [...c] as Rgb);
   let lean = 0;
   let danger = 0;
@@ -119,9 +119,9 @@ export function startBackdrop(canvas: HTMLCanvasElement, calm: boolean): Backdro
     if (t - last < 28) return;
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
-    // Soft shapes need no sharp pixels.
-    const w = Math.max(1, Math.round(canvas.clientWidth * 0.5));
-    const h = Math.max(1, Math.round(canvas.clientHeight * 0.5));
+    // Big shapes need no sharp pixels.
+    const w = Math.max(1, Math.round(canvas.clientWidth * 0.6));
+    const h = Math.max(1, Math.round(canvas.clientHeight * 0.6));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
