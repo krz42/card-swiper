@@ -1,57 +1,76 @@
-// Balance check: bots with different accuracy and speed play many games with the real rules.
+// Balance check: bots with different accuracy and speed play many games with the real rules and random perks.
 // Run: npm run simulate [-- games]
 import { createRng } from '../src/game/rng';
-import { initialState, reduce, type GameState } from '../src/game/engine';
+import { KINDS } from '../src/game/cards';
+import { initialState, isMirrored, reduce, wanted, type GameState } from '../src/game/engine';
 
 interface Bot {
   name: string;
   accuracy: number;
-  /** Median seconds to answer a card. */
+  /** Median seconds to answer a card of time 1 on level 1. */
   think: number;
 }
 
 const BOTS: Bot[] = [
-  { name: 'beginner', accuracy: 0.75, think: 4 },
-  { name: 'casual', accuracy: 0.85, think: 3 },
-  { name: 'good', accuracy: 0.9, think: 2 },
-  { name: 'sharp', accuracy: 0.95, think: 1.5 },
-  { name: 'pro', accuracy: 0.98, think: 1 },
+  { name: 'beginner', accuracy: 0.8, think: 4 },
+  { name: 'casual', accuracy: 0.88, think: 3 },
+  { name: 'good', accuracy: 0.93, think: 2.2 },
+  { name: 'sharp', accuracy: 0.965, think: 1.7 },
+  { name: 'pro', accuracy: 0.985, think: 1.2 },
 ];
+
+const lost: Record<string, { met: number; mistakes: number }> = {};
 
 function playOne(bot: Bot, seed: number) {
   const rng = createRng(seed * 7919 + 17);
-  let s: GameState = reduce(initialState(seed), { type: 'answer', yes: true });
-  let answers = 0;
-  while (s.phase === 'playing' && answers < 1000) {
-    // Log-normal-ish thinking time, a bit slower on higher levels.
-    const level = Math.min(6, Math.floor(s.correctTotal / 5));
-    const t = bot.think * (1 + level * 0.08) * Math.exp((rng.next() - 0.5) * 0.9);
+  let s: GameState = initialState(seed);
+  let seconds = 0;
+  let steps = 0;
+  const press = (yes: boolean) => (s = reduce(s, { type: 'answer', side: yes !== isMirrored(s) ? 'right' : 'left' }));
+  while (s.phase !== 'over' && steps++ < 5000) {
+    if (s.settle > 0) s = reduce(s, { type: 'tick', dt: s.settle });
+    if (s.phase !== 'playing') {
+      if (s.phase === 'reward') {
+        // The best-looking of the three is as good as a random one here.
+        s = reduce(s, { type: 'offer', index: rng.int(0, 2) });
+        if (s.settle > 0) s = reduce(s, { type: 'tick', dt: s.settle });
+      }
+      seconds += s.phase === 'start' ? 0 : 3;
+      press(true);
+      continue;
+    }
+    const boss = s.boss ?? 'none';
+    // A bigger card takes longer; an unusual rule makes slips more likely.
+    const t = bot.think * KINDS[s.card!.kind].time * (1 + Math.min(12, s.level) * 0.03) * Math.exp((rng.next() - 0.5) * 1.1);
+    const slip = s.boss && s.boss !== 'ticktock' ? 1.6 : 1;
+    const before = s.mistakes;
+    seconds += Math.min(t, s.timeLeft);
     s = reduce(s, { type: 'tick', dt: Math.min(t, s.timeLeft + 0.01) });
-    if (s.phase !== 'playing') break;
-    const right = rng.next() < bot.accuracy;
-    s = reduce(s, { type: 'answer', yes: right ? s.card.answer : !s.card.answer });
-    answers++;
+    if (t < s.limit && s.phase === 'playing' && s.mistakes === before) {
+      const right = rng.next() > (1 - bot.accuracy) * slip;
+      press((wanted(s) ?? true) === right);
+    }
+    lost[boss] ??= { met: 0, mistakes: 0 };
+    lost[boss].met++;
+    if (s.mistakes > before) lost[boss].mistakes++;
   }
-  return { win: s.endReason === 'win', score: s.score, answers, seconds: s.elapsed };
+  return { score: s.score, level: s.level, seconds, perks: s.perks };
 }
-
-const median = (xs: number[]) => {
-  const a = [...xs].sort((x, y) => x - y);
-  return a[Math.floor(a.length / 2)];
-};
 
 const games = Number(process.argv[2]) || 2000;
+const at = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)];
 console.log(`${games} games per bot\n`);
-console.log('bot        acc  think  win%   median answers  median time  median score  p90 score');
+console.log('bot        acc    think  level p10/p50/p90   score p10/p50/p90      minutes');
 for (const bot of BOTS) {
-  const results = Array.from({ length: games }, (_, i) => playOne(bot, i + 1));
-  const wins = results.filter((r) => r.win).length;
-  const scores = results.map((r) => r.score).sort((a, b) => a - b);
+  const r = Array.from({ length: games }, (_, i) => playOne(bot, i + 1));
+  const [lv, sc, t] = [r.map((x) => x.level), r.map((x) => x.score), r.map((x) => x.seconds / 60)];
   console.log(
-    `${bot.name.padEnd(10)} ${bot.accuracy.toFixed(2)} ${bot.think.toFixed(1).padStart(5)}s ` +
-      `${((wins / games) * 100).toFixed(1).padStart(5)}  ` +
-      `${String(median(results.map((r) => r.answers))).padStart(14)}  ` +
-      `${median(results.map((r) => r.seconds)).toFixed(0).padStart(10)}s  ` +
-      `${String(median(scores)).padStart(12)}  ${String(scores[Math.floor(games * 0.9)]).padStart(9)}`,
+    `${bot.name.padEnd(10)} ${bot.accuracy.toFixed(3)} ${bot.think.toFixed(1)}s   ` +
+      [0.1, 0.5, 0.9].map((q) => String(at(lv, q)).padStart(4)).join(' ') +
+      '    ' +
+      [0.1, 0.5, 0.9].map((q) => String(at(sc, q)).padStart(7)).join(' ') +
+      `   ${at(t, 0.5).toFixed(1).padStart(5)}`,
   );
 }
+console.log('\nmistakes per card by boss, all bots:');
+for (const [boss, x] of Object.entries(lost)) console.log(`${boss.padEnd(10)} ${((x.mistakes / x.met) * 100).toFixed(1)}%`);

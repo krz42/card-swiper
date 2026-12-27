@@ -1,130 +1,282 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG, initialState, reduce, type Action, type GameState } from './engine';
+import { canAnswer, combo, initialState, isHidden, isMirrored, levelCards, reduce, tellSide, wanted, type GameState, type Side } from './engine';
+import type { BossId } from './bosses';
+import type { PerkId } from './perks';
+import { NUDGES } from './nudges';
 
-const play = (s: GameState, ...actions: Action[]) => actions.reduce(reduce, s);
-const started = () => play(initialState(42), { type: 'answer', yes: true });
-const right = (s: GameState): Action => ({ type: 'answer', yes: s.card.answer });
-const wrong = (s: GameState): Action => ({ type: 'answer', yes: !s.card.answer });
+const go = (s: GameState, side: Side) => reduce(s, { type: 'answer', side });
+const wait = (s: GameState, dt: number) => reduce(s, { type: 'tick', dt });
+const settled = (s: GameState) => (s.settle > 0 ? wait(s, s.settle) : s);
+const start = (seed = 1) => go(initialState(seed), 'right');
 
-function answerRight(s: GameState, times = 1): GameState {
-  for (let i = 0; i < times; i++) s = reduce(s, right(s));
+function play(s: GameState, right = true): GameState {
+  const want = wanted(s) ?? true;
+  return go(s, (want === right) !== isMirrored(s) ? 'right' : 'left');
+}
+function playLevel(s: GameState): GameState {
+  while (s.phase === 'playing') s = play(s);
+  return settled(s);
+}
+/** Plays without a mistake to the first card of a level; every perk is the first one offered. */
+function reach(level: number, seed = 1): GameState {
+  let s = start(seed);
+  while (s.level < level || s.phase !== 'playing') {
+    s = settled(s);
+    if (s.phase === 'playing') s = playLevel(s);
+    else s = go(s, isMirrored(s) ? 'left' : 'right');
+  }
   return s;
 }
-function answerWrong(s: GameState, times = 1): GameState {
-  for (let i = 0; i < times; i++) s = reduce(s, wrong(s));
-  return s;
-}
+/** A running level with the given perks and boss. */
+const withRules = (perks: PerkId[], boss: BossId | null = null, more: Partial<GameState> = {}): GameState => ({ ...start(), perks, boss, ...more });
+const lastEvent = (s: GameState, type: string) => s.events.filter((e) => e.event.type === type).at(-1)?.event as any;
 
-describe('engine', () => {
-  it('starts on the start card, where the clock waits and a yes begins the game', () => {
-    const s = initialState(1);
-    expect(s.phase).toBe('start');
-    expect(reduce(s, { type: 'tick', dt: 100 }).phase).toBe('start');
-    const begun = reduce(s, { type: 'answer', yes: true });
-    expect(begun.phase).toBe('playing');
-    expect(begun.timeLeft).toBe(CONFIG.clock.start);
+describe('a run', () => {
+  it('starts on a yes, with three hearts, on level 1', () => {
+    const s = start();
+    expect(s).toMatchObject({ phase: 'playing', level: 1, hearts: 3, score: 0, boss: null });
   });
 
-  it('gives speed points: 3 when fast, 2 in the middle, 1 when slow', () => {
-    let s = started();
-    s = answerRight(s);
-    expect(s.score).toBe(3);
-    s = play(s, { type: 'tick', dt: s.roundTime * 0.4 });
-    s = answerRight(s);
-    expect(s.score).toBe(5);
-    s = play(s, { type: 'tick', dt: s.roundTime * 0.6 });
-    s = answerRight(s); // third in a row: +1 and streak bonus +5
-    expect(s.score).toBe(5 + 1 + CONFIG.points.correctStreak3);
+  it('a mistake costs one heart, three end the run', () => {
+    let s = play(start(), false);
+    expect(s.hearts).toBe(2);
+    s = play(play(s, false), false);
+    expect(s).toMatchObject({ phase: 'over', hearts: 0 });
   });
 
-  it('adds the streak bonuses to the score and the clock (V0 showed them but did not add them)', () => {
-    let s = answerRight(started(), 3);
-    expect(s.score).toBe(9 + 5);
-    expect(s.roundTime).toBe(16);
-    expect(s.timeLeft).toBe(16);
-    s = answerRight(s, 2);
-    expect(s.score).toBe(15 + 5 + 10);
-    expect(s.roundTime).toBe(19);
-    expect(s.correctStreak).toBe(0);
-    expect(s.lastEvent?.points).toEqual([3, 10]);
+  it('a card that runs out of time costs one heart', () => {
+    const s = start();
+    const next = wait(s, s.limit + 0.01);
+    expect(next.hearts).toBe(2);
+    expect(next.card!.id).not.toBe(s.card!.id);
+    expect(lastEvent(next, 'wrong').timeout).toBe(true);
   });
 
-  it('never lets the score go below zero and does not end the game for it', () => {
-    const s = answerWrong(started());
-    expect(s.score).toBe(0);
+  it('a level is ten cards, then a choice of three different perks', () => {
+    let s = start();
+    for (let i = 0; i < 9; i++) s = play(s);
     expect(s.phase).toBe('playing');
-    expect(s.lastEvent?.points).toEqual([-3]);
+    s = play(s);
+    expect(s.phase).toBe('reward');
+    expect(new Set(s.offers).size).toBe(3);
   });
 
-  it('takes time for mistakes, more for streaks of mistakes', () => {
-    let s = answerRight(started(), 4); // round 16
-    s = answerWrong(s);
-    expect(s.roundTime).toBe(15);
-    expect(s.timeLeft).toBe(15);
-    s = answerWrong(s, 2);
-    expect(s.roundTime).toBe(11); // -1, then -3 on the third
-    expect(s.timeLeft).toBe(11);
+  it('a level without mistakes returns a heart, up to four', () => {
+    let s = play(start(), false);
+    s = playLevel(s);
+    expect(s.hearts).toBe(2);
+    s = go(settled(go(s, 'right')), 'right');
+    s = playLevel({ ...s, perks: [], maxHearts: 4, hearts: 3 });
+    expect(s.hearts).toBe(4);
+    expect(playLevel({ ...start(), hearts: 4 }).hearts).toBe(4);
   });
 
-  it('ends the game when the clock runs out', () => {
-    let s = started();
-    s = play(s, { type: 'tick', dt: CONFIG.clock.start + 0.01 });
-    expect(s.phase).toBe('over');
-    expect(s.endReason).toBe('timeout');
-  });
-
-  it('ends the game when a penalty takes the last second', () => {
-    let s = play(started(), { type: 'tick', dt: CONFIG.clock.start - 0.5 });
-    s = answerWrong(s);
-    expect(s.phase).toBe('over');
-    expect(s.endReason).toBe('timeout');
-  });
-
-  it('wins with a correct answer at the maximum round time', () => {
-    let s: GameState = { ...started(), roundTime: CONFIG.clock.max, timeLeft: 20 };
-    s = answerRight(s);
-    expect(s.phase).toBe('over');
-    expect(s.endReason).toBe('win');
-    expect(s.winBonus).toBe(CONFIG.points.win + 200);
-    expect(s.best).toBe(s.score);
-  });
-
-  it('can reach the win by streaks alone', () => {
-    let s = started();
-    let answers = 0;
-    while (s.phase === 'playing' && answers < 100) {
-      s = answerRight(s);
-      answers++;
+  it('no shows the next offer and comes round; yes takes the one on top', () => {
+    let s = playLevel(start());
+    for (const i of [1, 2, 0, 1]) {
+      s = settled(go(s, 'left'));
+      expect(s.offerIndex).toBe(i);
     }
-    expect(s.endReason).toBe('win');
-    expect(answers).toBeGreaterThan(10);
-    expect(answers).toBeLessThan(30);
+    s = { ...s, offers: ['slowSand', 'medic', 'tell'] };
+    s = go(s, 'right');
+    expect(s).toMatchObject({ phase: 'ready', level: 2, perks: ['medic'] });
   });
 
-  it('keeps the best score across games', () => {
-    let s = play(answerRight(started(), 3), { type: 'tick', dt: 100 });
-    const best = s.best;
-    expect(best).toBe(14);
-    s = play(s, { type: 'tick', dt: CONFIG.overSettle }, { type: 'answer', yes: true });
-    expect(s.phase).toBe('playing');
-    expect(s.score).toBe(0);
-    s = play(s, { type: 'tick', dt: 100 });
-    expect(s.best).toBe(best);
+  it('the ready card waits for a yes', () => {
+    let s = settled(go(playLevel(start()), 'right'));
+    s = settled(go(s, 'left'));
+    expect(s).toMatchObject({ phase: 'ready', waiting: true });
+    expect(go(s, 'right')).toMatchObject({ phase: 'playing', level: 2 });
   });
 
-  it('pause stops the clock and resume shows a new card', () => {
-    const s = started();
-    const paused = play(s, { type: 'pause' }, { type: 'tick', dt: 5 });
-    expect(paused.timeLeft).toBe(s.timeLeft);
-    expect(play(paused, { type: 'answer', yes: true })).toBe(paused);
-    const resumed = reduce(paused, { type: 'resume' });
-    expect(resumed.phase).toBe('playing');
-    expect(resumed.card.id).not.toBe(s.card.id);
+  it('new kinds come up on the level that brings them', () => {
+    for (const [level, kinds] of [[1, ['sum', 'faces', 'count']], [2, ['parity', 'corners']], [4, ['ink', 'dice', 'than']]] as const) {
+      let s = reach(level);
+      while (s.phase === 'playing') s = play(s);
+      for (const k of kinds) expect(s.seen).toContain(k);
+    }
   });
 
-  it('is deterministic for a seed', () => {
-    const a = answerRight(started(), 7);
-    const b = answerRight(started(), 7);
-    expect(a.card).toEqual(b.card);
+  it('every third level has a boss, and never the same one twice in a row', () => {
+    const s = reach(19, 3);
+    expect(s.bossesMet).toHaveLength(6);
+    expect(new Set(s.bossesMet).size).toBe(6);
+    expect(reach(3).boss).not.toBeNull();
+    expect(reach(4).boss).toBeNull();
+  });
+
+  it('the same seed gives the same run', () => {
+    expect(reach(6, 42)).toEqual(reach(6, 42));
+  });
+
+  it('the best score stays when a worse run ends', () => {
+    let s = initialState(1, { score: 5000, level: 9 });
+    s = go(s, 'right');
+    for (let i = 0; i < 3; i++) s = play(s, false);
+    expect(s).toMatchObject({ phase: 'over', newBest: false, best: { score: 5000, level: 9 } });
+  });
+});
+
+describe('points', () => {
+  it('10 for a right answer, 5 more when quick', () => {
+    const s = start();
+    expect(play(s).score).toBe(15);
+    expect(play(wait(s, s.limit * 0.5)).score).toBe(10);
+  });
+
+  it('five right in a row double the next points; a mistake ends it', () => {
+    let s = start();
+    for (let i = 0; i < 4; i++) s = play(s);
+    expect(s.score).toBe(60);
+    s = play(s);
+    expect(s.score).toBe(90);
+    expect(combo(play(s, false))).toBe(1);
+  });
+});
+
+describe('perks', () => {
+  it('armour saves the first mistake of a level only', () => {
+    let s = play(withRules(['armour'], null, { armourLeft: 1 }), false);
+    expect(s.hearts).toBe(3);
+    expect(play(s, false).hearts).toBe(2);
+  });
+
+  it('phoenix saves the last heart once in a run', () => {
+    let s = play(withRules(['phoenix'], null, { hearts: 1 }), false);
+    expect(s).toMatchObject({ phase: 'playing', hearts: 1 });
+    expect(play(s, false).phase).toBe('over');
+  });
+
+  it('maybe is always right, once a level, by swiping up', () => {
+    const s = withRules(['maybe'], null, { maybesLeft: 1 });
+    const next = go(s, 'up');
+    expect(next).toMatchObject({ rightTotal: 1, hearts: 3, maybesLeft: 0 });
+    expect(go(next, 'up')).toBe(next);
+  });
+
+  it('the tell leans to the right answer near the end of the clock, also when the sides are swapped', () => {
+    const s = withRules(['tell']);
+    expect(tellSide(s)).toBeNull();
+    const late = wait(s, s.limit * 0.7);
+    expect(go(late, tellSide(late)!).hearts).toBe(3);
+    const mirrored = { ...late, boss: 'mirra' as const };
+    expect(tellSide(mirrored)).not.toBe(tellSide(late));
+    expect(go(mirrored, tellSide(mirrored)!).hearts).toBe(3);
+  });
+
+  it('the mirror pact swaps the sides and doubles the points; Mirra swaps them back', () => {
+    const s = withRules(['mirrorPact']);
+    expect(isMirrored(s)).toBe(true);
+    expect(go(s, s.card!.answer ? 'left' : 'right').score).toBe(30);
+    expect(isMirrored({ ...s, boss: 'mirra' })).toBe(false);
+  });
+
+  it('glass leaves two hearts, also with a spare heart', () => {
+    let s = playLevel(start());
+    s = go({ ...s, offers: ['glassPact', 'tip', 'snack'], perks: ['spareHeart'], maxHearts: 5, hearts: 5 }, 'right');
+    expect(s).toMatchObject({ hearts: 2, maxHearts: 2 });
+  });
+
+  it('a soft landing keeps half of the row', () => {
+    expect(play(withRules(['softLanding'], null, { streak: 9 }), false).streak).toBe(4);
+  });
+
+  it('short deck makes levels two cards shorter each time', () => {
+    expect(levelCards(withRules(['shortDeck', 'shortDeck']))).toBe(6);
+  });
+
+  it('medic heals on every twelfth right answer in a row', () => {
+    expect(play(withRules(['medic'], null, { hearts: 1, streak: 11 })).hearts).toBe(2);
+    expect(play(withRules(['medic'], null, { hearts: 1, streak: 10 })).hearts).toBe(1);
+  });
+
+  it('a treat works at once and is not kept', () => {
+    let s = playLevel(play(start(), false));
+    s = go({ ...s, offers: ['snack', 'tip', 'tell'] }, 'right');
+    expect(s).toMatchObject({ hearts: 3, perks: [] });
+  });
+});
+
+describe('bosses', () => {
+  it('Mirra: yes is on the left', () => {
+    const s = withRules([], 'mirra');
+    expect(go(s, s.card!.answer ? 'left' : 'right').hearts).toBe(3);
+  });
+
+  it('Fibber: the wrong answer is right', () => {
+    const s = withRules([], 'fibber');
+    expect(go(s, s.card!.answer ? 'left' : 'right').hearts).toBe(3);
+    expect(go(s, s.card!.answer ? 'right' : 'left').hearts).toBe(2);
+  });
+
+  it('Blink: the card turns away after a moment', () => {
+    const s = withRules([], 'blink');
+    expect(isHidden(s)).toBe(false);
+    expect(isHidden(wait(s, 3))).toBe(true);
+  });
+
+  it('Echo: the first card takes any answer, the next one asks for the answer to the card before', () => {
+    const s = withRules([], 'echo');
+    const second = go(s, 'left');
+    expect(second.hearts).toBe(3);
+    expect(go(second, s.card!.answer ? 'right' : 'left').hearts).toBe(3);
+    expect(go(second, s.card!.answer ? 'left' : 'right').hearts).toBe(2);
+  });
+
+  it('Echo: a first card left alone costs nothing', () => {
+    const s = withRules([], 'echo');
+    expect(wait(s, s.limit + 1)).toMatchObject({ hearts: 3, done: 1 });
+  });
+
+  it('a beaten boss returns a heart', () => {
+    let s = play(withRules([], 'mirra', { hearts: 3 }), false);
+    s = playLevel(s);
+    expect(s).toMatchObject({ phase: 'reward', hearts: 3 });
+  });
+});
+
+describe('pause and settling', () => {
+  it('a paused game takes no answer and no time, and resumes on another card of the same kind', () => {
+    const s = start();
+    const p = reduce(s, { type: 'pause' });
+    expect(go(p, 'right')).toBe(p);
+    expect(wait(p, 5)).toBe(p);
+    const r = reduce(p, { type: 'resume' });
+    expect(r.card!.kind).toBe(s.card!.kind);
+    expect(r.card!.id).not.toBe(s.card!.id);
+    expect(r).toMatchObject({ hearts: 3, done: 0 });
+  });
+
+  it('under Echo the card to answer is the same after a pause', () => {
+    const s = play(play(withRules([], 'echo')));
+    const r = reduce(reduce(s, { type: 'pause' }), { type: 'resume' });
+    expect(wanted(r)).toBe(wanted(s));
+    expect(r.previous).toEqual(s.previous);
+  });
+
+  it('a tap meant for the last question does not answer the card after it', () => {
+    let s = start();
+    for (let i = 0; i < 3; i++) s = play(s, false);
+    expect(canAnswer(s)).toBe(false);
+    expect(go(s, 'right')).toBe(s);
+    expect(go(settled(s), 'right').phase).toBe('playing');
+  });
+});
+
+describe('declining a new game', () => {
+  it('brings playful cards: never the same twice in a row, never a negated one first or after another', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      let s = initialState(seed);
+      let before: number | null = null;
+      for (let i = 0; i < 20; i++) {
+        const starts = before === null || NUDGES[before].startsOn === 'yes';
+        s = settled(go(s, starts ? 'left' : 'right'));
+        expect(s.phase).toBe('start');
+        expect(s.nudge).not.toBe(before);
+        if (NUDGES[s.nudge!].startsOn === 'no') expect(before !== null && NUDGES[before].startsOn === 'yes').toBe(true);
+        before = s.nudge;
+      }
+      expect(go(s, NUDGES[s.nudge!].startsOn === 'yes' ? 'right' : 'left').phase).toBe('playing');
+    }
   });
 });

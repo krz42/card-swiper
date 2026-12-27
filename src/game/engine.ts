@@ -1,332 +1,493 @@
 // The whole game as a pure reducer: (state, action) -> state.
 // No timers, no DOM, no Math.random: the UI feeds time in with `tick`, randomness comes from the seed in the state.
-// That makes the rules testable and lets bots play thousands of games (scripts/simulate.ts).
+// That makes the rules testable, lets bots play thousands of games (scripts/simulate.ts) and lets a run be saved and resumed.
 
-import { createRng } from './rng';
-import { levelFor, makeQuestion, type Question } from './questions';
-import { TEXTS } from './texts';
+import { createRng, type Rng } from './rng';
+import { KINDS, KIND_IDS, makeCard, newKinds, type Card, type KindId, type Msg } from './cards';
+import { PERKS, count, drawOffers, type PerkId } from './perks';
+import { drawBoss, isBossLevel, type BossId } from './bosses';
+import { NUDGES } from './nudges';
 
 export const CONFIG = {
-  clock: {
-    start: 15,
-    min: 3,
-    max: 30,
-    /** Above this share of the clock left a correct answer gives the high bonus. */
-    high: 0.75,
-    mid: 0.5,
-  },
-  points: {
-    high: 3,
-    mid: 2,
-    low: 1,
-    correctStreak3: 5,
-    correctStreak5: 10,
-    wrongStreak3: -5,
-    wrongStreak5: -10,
-    win: 100,
-    winPerSecondLeft: 10,
-  },
-  /** Seconds the game-over card takes no answer after it appears: taps meant for the last question must not skip it. */
-  overSettle: 0.8,
-  /** Seconds a playful card takes no answer after it appears (its enter animation): a fast tap meant for the card before must not land on it. */
-  playfulSettle: 0.3,
-  seconds: {
-    correctStreak3: 1,
-    correctStreak5: 3,
-    wrong: -1,
-    wrongStreak3: -3,
-    wrongStreak5: -5,
-  },
+  hearts: { start: 3, max: 4 },
+  levelCards: 10,
+  /** Seconds for a card of time 1: `first` on level 1, times `shrink` on each next level. With no floor every run ends. */
+  clock: { first: 10, shrink: 0.94, newKind: 1.5, ticktock: 0.6, echo: 1.35, slowSand: 1.25, rush: 0.75 },
+  points: { right: 10, quick: 5, quickDraw: 10, side: 10, perfect: 100, tip: 150 },
+  /** A right answer in the first part of the clock is quick. */
+  quickShare: 0.35,
+  comboEvery: 5,
+  medicEvery: 12,
+  /** Seconds Blink leaves the card open, for a card of time 1. */
+  blinkAfter: 1.7,
+  /** Share of the clock left when the "tell" shows. */
+  tellShare: 0.4,
+  /** Share of the clock left when the heart starts to beat. */
+  dangerShare: 0.4,
+  /** Seconds a card takes no answer after it appears, so a tap meant for the card before cannot land on it. */
+  settle: { nudge: 0.3, next: 0.25, reward: 0.6, ready: 0.45, over: 0.9 },
 } as const;
 
-export type Phase = 'start' | 'playing' | 'paused' | 'over';
-export type EndReason = 'win' | 'timeout';
+/** start: the first card. ready: the card before a level. reward: the choice of a perk. over: the last card. */
+export type Phase = 'start' | 'ready' | 'playing' | 'reward' | 'over';
+export type Side = 'left' | 'right' | 'up';
 
-export interface AnswerEvent {
-  /** Increases with every answer, so the UI can restart its animations. */
-  seq: number;
-  correct: boolean;
-  /** Each part of the score change, in the order to show them: [speed points, streak or win bonus]. */
-  points: number[];
-  /** Change of the round time in seconds (streak bonus or penalty). */
-  roundTimeDelta: number;
+export type GameEvent =
+  | { type: 'right'; yes: boolean; points: number; combo: number; comboUp: boolean; quick: boolean; maybe: boolean }
+  | { type: 'wrong'; timeout: boolean; truth: Msg | null; saved: 'armour' | 'phoenix' | null }
+  | { type: 'healed' }
+  | { type: 'level'; perfect: boolean; points: number; boss: BossId | null }
+  | { type: 'took'; perk: PerkId }
+  | { type: 'browse' }
+  | { type: 'begin'; boss: BossId | null }
+  | { type: 'nudge' }
+  | { type: 'over'; newBest: boolean };
+
+export interface Best {
+  score: number;
+  level: number;
 }
 
 export interface GameState {
   phase: Phase;
-  endReason: EndReason | null;
-  card: Question;
+  paused: boolean;
+  level: number;
+  boss: BossId | null;
+  bossesMet: BossId[];
+  card: Card | null;
+  /** The card before this one, for Echo and for cards that ask about it. */
+  previous: Card | null;
+  /** Cards already answered on this level. */
+  done: number;
+  mistakes: number;
+  /** Kinds still owed to this level's deck, so a new kind is sure to appear. */
+  owed: KindId[];
+  /** Kinds met in this run: the first card of a kind gets more time. */
+  seen: KindId[];
   score: number;
-  best: number;
-  /** Seconds a card gets after a correct answer. */
-  roundTime: number;
-  /** Seconds left for the current card. */
+  best: Best;
+  hearts: number;
+  maxHearts: number;
+  /** Seconds this card has, and what is left of them. */
+  limit: number;
   timeLeft: number;
-  correctStreak: number;
-  wrongStreak: number;
-  correctTotal: number;
+  /** Seconds the card has been on the table. */
+  age: number;
+  streak: number;
+  longestStreak: number;
+  rightTotal: number;
   wrongTotal: number;
-  /** Total seconds played in this game. */
-  elapsed: number;
-  lastEvent: AnswerEvent | null;
-  /** Bonus part of a win, for the game-over card. */
-  winBonus: number;
-  /** The game that just ended beat the previous best score. */
+  perks: PerkId[];
+  phoenixUsed: boolean;
+  armourLeft: number;
+  maybesLeft: number;
+  offers: PerkId[];
+  offerIndex: number;
+  /** The game that just ended beat the best score before it. */
   newBest: boolean;
-  /** The playful card shown on the start or game-over card after the player declined: its index in TEXTS.playful, and a count that grows with each one so each is a new card. Null: the card's own question. */
-  nudge: { index: number; seq: number } | null;
-  /** Seconds before the card on the table takes answers (the game-over card, CONFIG.overSettle); 0 otherwise. */
+  /** Index in NUDGES of the playful card on the table; null: the card's own question. */
+  nudge: number | null;
+  /** The player asked for a moment on the ready card. */
+  waiting: boolean;
+  /** Seconds before the card on the table takes answers. */
   settle: number;
   rngState: number;
-  nextCardId: number;
+  /** Grows with every new card of any sort, so each one is a new object on the table. */
+  serial: number;
+  /** The latest events, for sound and effects; `seq` only grows. */
+  events: { seq: number; event: GameEvent }[];
+  seq: number;
 }
 
 export type Action =
-  | { type: 'answer'; yes: boolean }
+  | { type: 'answer'; side: Side }
+  /** Puts one of the three offers on top. */
+  | { type: 'offer'; index: number }
   | { type: 'tick'; dt: number }
   | { type: 'pause' }
   | { type: 'resume' }
+  /** Ends the current run, if any, and starts a new one. */
   | { type: 'restart' };
 
-/** Placeholder before the first question; its text comes from questionText (texts.ts). */
-const START_CARD: Question = {
-  id: 0,
-  kind: 'isCorrect',
-  statement: '',
-  prompt: '',
-  answer: true,
-};
-
-export function initialState(seed: number, best = 0): GameState {
+export function initialState(seed: number, best: Best = { score: 0, level: 0 }): GameState {
   return {
     phase: 'start',
-    endReason: null,
-    card: START_CARD,
+    paused: false,
+    level: 0,
+    boss: null,
+    bossesMet: [],
+    card: null,
+    previous: null,
+    done: 0,
+    mistakes: 0,
+    owed: [],
+    seen: [],
     score: 0,
     best,
-    roundTime: CONFIG.clock.start,
-    timeLeft: CONFIG.clock.start,
-    correctStreak: 0,
-    wrongStreak: 0,
-    correctTotal: 0,
+    hearts: CONFIG.hearts.start,
+    maxHearts: CONFIG.hearts.max,
+    limit: 1,
+    timeLeft: 1,
+    age: 0,
+    streak: 0,
+    longestStreak: 0,
+    rightTotal: 0,
     wrongTotal: 0,
-    elapsed: 0,
-    lastEvent: null,
-    winBonus: 0,
+    perks: [],
+    phoenixUsed: false,
+    armourLeft: 0,
+    maybesLeft: 0,
+    offers: [],
+    offerIndex: 0,
     newBest: false,
     nudge: null,
+    waiting: false,
     settle: 0,
     rngState: seed >>> 0,
-    nextCardId: 1,
+    serial: 0,
+    events: [],
+    seq: 0,
   };
 }
 
-function withNewCard(state: GameState): GameState {
-  const rng = createRng(state.rngState);
-  const card = makeQuestion(rng, levelFor(state.correctTotal), state.nextCardId);
-  return { ...state, card, rngState: rng.state, nextCardId: state.nextCardId + 1 };
+// ---------- what the rules say right now; the UI reads these too ----------
+
+export function has(s: GameState, perk: PerkId): boolean {
+  return s.perks.includes(perk);
 }
 
-function newGame(state: GameState): GameState {
-  const fresh = initialState(state.rngState, state.best);
-  return withNewCard({ ...fresh, phase: 'playing', nextCardId: state.nextCardId });
+export function levelCards(s: GameState): number {
+  return CONFIG.levelCards - 2 * count(s.perks, 'shortDeck');
+}
+
+/** True while yes is on the left. The pact holds for the whole run; Mirra swaps the sides once more while her cards are played. */
+export function isMirrored(s: GameState): boolean {
+  if (s.phase === 'start' || s.phase === 'over') return false;
+  return has(s, 'mirrorPact') !== (s.boss === 'mirra' && s.phase === 'playing');
+}
+
+/** The answer the rules want for the card on the table; null when any will do (Echo's first card). */
+export function wanted(s: GameState): boolean | null {
+  if (!s.card) return null;
+  if (s.boss === 'echo') return s.previous ? s.previous.answer : null;
+  return s.boss === 'fibber' ? !s.card.answer : s.card.answer;
+}
+
+export function comboEvery(s: GameState): number {
+  return CONFIG.comboEvery - count(s.perks, 'hotStreak');
+}
+
+export function combo(s: GameState): number {
+  return 1 + (has(s, 'rushPact') ? 1 : 0) + Math.floor(s.streak / comboEvery(s));
+}
+
+/** Blink has turned the card away. */
+export function isHidden(s: GameState): boolean {
+  return s.phase === 'playing' && s.boss === 'blink' && s.card !== null && s.age > CONFIG.blinkAfter * KINDS[s.card.kind].time;
+}
+
+/** The side the card leans to, when the "tell" shows it. */
+export function tellSide(s: GameState): 'left' | 'right' | null {
+  if (s.phase !== 'playing' || !has(s, 'tell') || s.timeLeft > s.limit * CONFIG.tellShare) return null;
+  const want = wanted(s);
+  return want === null ? null : want !== isMirrored(s) ? 'right' : 'left';
+}
+
+export function isDanger(s: GameState): boolean {
+  return s.phase === 'playing' && s.timeLeft < s.limit * CONFIG.dangerShare;
+}
+
+export function canAnswer(s: GameState): boolean {
+  return !s.paused && s.settle === 0;
+}
+
+export function canMaybe(s: GameState): boolean {
+  return s.phase === 'playing' && s.maybesLeft > 0;
+}
+
+export function inRun(s: GameState): boolean {
+  return s.phase !== 'start' && s.phase !== 'over';
+}
+
+/** True while the clock must keep ticking: a card is timed or settling. */
+export function needsClock(s: GameState): boolean {
+  return !s.paused && (s.phase === 'playing' || s.settle > 0);
+}
+
+/** The kinds a level brings in for the first time. */
+export function freshKinds(s: GameState): KindId[] {
+  return newKinds(s.level).filter((k) => !s.seen.includes(k));
+}
+
+// ---------- the steps of a run ----------
+
+function emit(s: GameState, event: GameEvent): GameState {
+  const seq = s.seq + 1;
+  return { ...s, seq, events: [...s.events.slice(-7), { seq, event }] };
+}
+
+function withRng<T>(s: GameState, use: (rng: Rng) => T): [T, GameState] {
+  const rng = createRng(s.rngState);
+  const result = use(rng);
+  return [result, { ...s, rngState: rng.state }];
+}
+
+function newRun(s: GameState): GameState {
+  const fresh: GameState = { ...initialState(s.rngState, s.best), serial: s.serial, events: s.events, seq: s.seq };
+  // The player has just said yes to a game: the first level starts without another question.
+  return beginLevel(enterLevel(fresh, 1));
+}
+
+function enterLevel(s: GameState, level: number): GameState {
+  const [boss, next] = withRng(s, (rng) => (isBossLevel(level) ? drawBoss(rng, level, s.bossesMet) : null));
+  return {
+    ...next,
+    phase: 'ready',
+    level,
+    boss,
+    bossesMet: boss ? [...s.bossesMet, boss] : s.bossesMet,
+    card: null,
+    previous: null,
+    done: 0,
+    mistakes: 0,
+    offers: [],
+    armourLeft: count(s.perks, 'armour'),
+    maybesLeft: count(s.perks, 'maybe'),
+    waiting: false,
+    settle: CONFIG.settle.ready,
+    serial: s.serial + 1,
+  };
+}
+
+function beginLevel(s: GameState): GameState {
+  const fresh = freshKinds(s);
+  const begun: GameState = { ...s, phase: 'playing', settle: 0, owed: [...fresh, ...fresh] };
+  return dealCard(emit(begun, { type: 'begin', boss: s.boss }));
+}
+
+function pickKind(rng: Rng, s: GameState): KindId {
+  const left = levelCards(s) - s.done;
+  const last = s.card?.kind ?? s.previous?.kind;
+  if (s.owed.length > 0 && (s.owed.length >= left || rng.chance(0.55))) {
+    return rng.pick(s.owed.filter((k) => k !== last).concat(s.owed.every((k) => k === last) ? s.owed : []));
+  }
+  const open = KIND_IDS.filter(
+    (k) =>
+      KINDS[k].from <= s.level &&
+      k !== last &&
+      // Questions about the card before make no sense when a boss plays with answers and memory.
+      (k !== 'meta' || s.boss === null),
+  );
+  return rng.pick(open);
+}
+
+function limitFor(s: GameState, kind: KindId, firstOfKind: boolean): number {
+  const c = CONFIG.clock;
+  let t = c.first * c.shrink ** (s.level - 1) * KINDS[kind].time;
+  if (firstOfKind) t *= c.newKind;
+  if (s.boss === 'ticktock') t *= c.ticktock;
+  if (s.boss === 'echo') t *= c.echo;
+  if (has(s, 'rushPact')) t *= c.rush;
+  return t * c.slowSand ** count(s.perks, 'slowSand');
+}
+
+function dealCard(s: GameState, kind?: KindId): GameState {
+  const previous = s.card;
+  const [card, next] = withRng(s, (rng) =>
+    makeCard(rng, kind ?? pickKind(rng, s), { level: s.level, hearts: s.hearts, previous }, s.serial + 1),
+  );
+  const firstOfKind = !s.seen.includes(card.kind);
+  const limit = limitFor(s, card.kind, firstOfKind);
+  const owedAt = s.owed.indexOf(card.kind);
+  return {
+    ...next,
+    card,
+    previous,
+    owed: owedAt < 0 ? s.owed : s.owed.filter((_, i) => i !== owedAt),
+    seen: firstOfKind ? [...s.seen, card.kind] : s.seen,
+    limit,
+    timeLeft: limit,
+    age: 0,
+    serial: s.serial + 1,
+  };
+}
+
+/** The card is answered: the next one, or the end of the level. */
+function advance(s: GameState): GameState {
+  const done = s.done + 1;
+  if (done < levelCards(s)) return dealCard({ ...s, done });
+
+  const perfect = s.mistakes === 0;
+  let next: GameState = { ...s, done };
+  let points = 0;
+  if (perfect && s.hearts >= s.maxHearts) points = CONFIG.points.perfect;
+  next = emit({ ...next, score: next.score + points }, { type: 'level', perfect, points, boss: s.boss });
+  if (perfect) next = heal(next);
+  if (s.boss) next = heal(next);
+  if (s.boss && has(s, 'bossHunter')) next = heal(next);
+
+  const [offers, rolled] = withRng(next, (rng) => drawOffers(rng, s.perks, s.level, s.boss !== null, next.hearts < next.maxHearts));
+  return { ...rolled, phase: 'reward', offers, offerIndex: 0, settle: CONFIG.settle.reward, serial: s.serial + 1 };
+}
+
+function heal(s: GameState): GameState {
+  return s.hearts < s.maxHearts ? emit({ ...s, hearts: s.hearts + 1 }, { type: 'healed' }) : s;
+}
+
+function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
+  const quick = s.timeLeft >= s.limit * (1 - CONFIG.quickShare);
+  const p = CONFIG.points;
+  let base: number = p.right;
+  if (quick) base += p.quick + p.quickDraw * count(s.perks, 'quickDraw');
+  if (!maybe && has(s, yes ? 'optimist' : 'pessimist')) base += p.side;
+
+  const streak = s.streak + 1;
+  const after = { ...s, streak };
+  const times = combo(after);
+  const family = s.card ? KINDS[s.card.kind].family : null;
+  let gain = base * times;
+  if (family === 'numbers' && has(s, 'mathDegree')) gain *= 2;
+  if (family === 'pictures' && has(s, 'sharpEye')) gain *= 2;
+  if (family === 'tricks' && has(s, 'trickster')) gain *= 3;
+  if (s.hearts === 1 && has(s, 'cliffhanger')) gain *= 3;
+  if (s.boss && has(s, 'bossHunter')) gain *= 2;
+  if (has(s, 'mirrorPact')) gain *= 2;
+  if (has(s, 'glassPact')) gain *= 3;
+
+  let next = emit(
+    { ...after, score: s.score + gain, longestStreak: Math.max(s.longestStreak, streak), rightTotal: s.rightTotal + 1 },
+    { type: 'right', yes, points: gain, combo: times, comboUp: times > combo(s), quick, maybe },
+  );
+  if (has(s, 'medic') && streak % CONFIG.medicEvery === 0) next = heal(next);
+  return advance(next);
+}
+
+function answerWrong(s: GameState, timeout: boolean): GameState {
+  const armoured = s.armourLeft > 0;
+  const phoenix = !armoured && s.hearts === 1 && has(s, 'phoenix') && !s.phoenixUsed;
+  const hearts = armoured || phoenix ? s.hearts : s.hearts - 1;
+  // Fibber and Echo change what the right answer is; the plain truth of the card would only confuse.
+  const truth = s.boss === 'fibber' || s.boss === 'echo' ? null : (s.card?.truth ?? null);
+  const next = emit(
+    {
+      ...s,
+      hearts,
+      armourLeft: s.armourLeft - (armoured ? 1 : 0),
+      phoenixUsed: s.phoenixUsed || phoenix,
+      mistakes: s.mistakes + 1,
+      wrongTotal: s.wrongTotal + 1,
+      streak: has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0,
+    },
+    { type: 'wrong', timeout, truth, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
+  );
+  return hearts === 0 ? endRun(next) : advance(next);
+}
+
+function endRun(s: GameState): GameState {
+  const newBest = s.score > s.best.score;
+  return emit(
+    {
+      ...s,
+      phase: 'over',
+      best: { score: Math.max(s.best.score, s.score), level: Math.max(s.best.level, s.level) },
+      newBest,
+      nudge: null,
+      settle: CONFIG.settle.over,
+      serial: s.serial + 1,
+    },
+    { type: 'over', newBest },
+  );
 }
 
 /**
- * Declining the start or game-over card: a playful card at random, never the one just shown.
- * After a card that started on yes the player keeps the same gesture, so the next card may be negated; after the card's own question or a negated card, the next one starts on yes, so a negated card is never first and never follows another.
+ * Declining a new game: a playful card at random, never the one just shown.
+ * After a card that started on yes the player keeps the same gesture, so the next card may be negated; after the
+ * card's own question or a negated card the next one starts on yes, so a negated card is never first and never follows another.
  */
-function nudge(state: GameState): GameState {
-  const rng = createRng(state.rngState);
-  const current = state.nudge?.index;
-  const afterYesCard = current !== undefined && TEXTS.playful[current].startsOn === 'yes';
-  const candidates = TEXTS.playful
-    .map((card, index) => ({ card, index }))
-    .filter(({ card, index }) => index !== current && (afterYesCard || card.startsOn === 'yes'));
-  const { index } = rng.pick(candidates);
-  return {
-    ...state,
-    nudge: { index, seq: (state.nudge?.seq ?? 0) + 1 },
-    settle: CONFIG.playfulSettle,
-    rngState: rng.state,
-  };
+function nudgeOn(s: GameState): GameState {
+  const afterYesCard = s.nudge !== null && NUDGES[s.nudge].startsOn === 'yes';
+  const options = NUDGES.map((_, i) => i).filter((i) => i !== s.nudge && (afterYesCard || NUDGES[i].startsOn === 'yes'));
+  const [nudge, next] = withRng(s, (rng) => rng.pick(options));
+  return emit({ ...next, nudge, settle: CONFIG.settle.nudge, serial: s.serial + 1 }, { type: 'nudge' });
 }
 
-/** The answer that starts a game on the start or game-over card: yes on its own question, and each playful card's own. */
-function startsOnYes(state: GameState): boolean {
-  return state.nudge ? TEXTS.playful[state.nudge.index].startsOn === 'yes' : true;
+function startsOnYes(s: GameState): boolean {
+  return s.nudge === null || NUDGES[s.nudge].startsOn === 'yes';
 }
 
-function endGame(state: GameState, reason: EndReason): GameState {
-  return {
-    ...state,
-    phase: 'over',
-    endReason: reason,
-    best: Math.max(state.best, state.score),
-    newBest: state.score > state.best,
-    settle: CONFIG.overSettle,
-  };
+function take(s: GameState, perk: PerkId): GameState {
+  let next: GameState = PERKS[perk].rarity === 'treat' ? s : { ...s, perks: [...s.perks, perk] };
+  next = emit(next, { type: 'took', perk });
+  if (perk === 'spareHeart') next = heal({ ...next, maxHearts: next.maxHearts + 1 });
+  if (perk === 'snack') next = heal(next);
+  if (perk === 'tip') next = { ...next, score: next.score + CONFIG.points.tip * s.level };
+  // The glass pact caps hearts at two, whatever comes before or after it.
+  if (has(next, 'glassPact')) next = { ...next, maxHearts: 2, hearts: Math.min(2, next.hearts) };
+  return enterLevel(next, s.level + 1);
 }
 
-function speedPoints(state: GameState): number {
-  const share = state.timeLeft / state.roundTime;
-  if (share > CONFIG.clock.high) return CONFIG.points.high;
-  if (share > CONFIG.clock.mid) return CONFIG.points.mid;
-  return CONFIG.points.low;
-}
-
-function clampRound(t: number): number {
-  return Math.min(CONFIG.clock.max, Math.max(CONFIG.clock.min, t));
-}
-
-function answer(state: GameState, yes: boolean): GameState {
-  const correct = state.card.answer === yes;
-  const seq = (state.lastEvent?.seq ?? 0) + 1;
-  const speed = speedPoints(state);
-
-  if (correct) {
-    const correctStreak = state.correctStreak + 1;
-    const base: GameState = { ...state, correctTotal: state.correctTotal + 1, wrongStreak: 0 };
-
-    // Win: a correct answer while the round time is already at the maximum.
-    if (state.roundTime >= CONFIG.clock.max) {
-      const bonus = CONFIG.points.win + Math.ceil(state.timeLeft * CONFIG.points.winPerSecondLeft);
-      const score = state.score + speed + bonus;
-      return endGame(
-        {
-          ...base,
-          score,
-          correctStreak,
-          winBonus: bonus,
-          lastEvent: { seq, correct, points: [speed, bonus], roundTimeDelta: 0 },
-        },
-        'win',
-      );
-    }
-
-    let bonus = 0;
-    let seconds = 0;
-    let streak = correctStreak;
-    if (correctStreak === 5) {
-      bonus = CONFIG.points.correctStreak5;
-      seconds = CONFIG.seconds.correctStreak5;
-      streak = 0;
-    } else if (correctStreak === 3) {
-      bonus = CONFIG.points.correctStreak3;
-      seconds = CONFIG.seconds.correctStreak3;
-    }
-    const roundTime = clampRound(state.roundTime + seconds);
-    return withNewCard({
-      ...base,
-      score: state.score + speed + bonus,
-      correctStreak: streak,
-      roundTime,
-      timeLeft: roundTime,
-      lastEvent: {
-        seq,
-        correct,
-        points: bonus ? [speed, bonus] : [speed],
-        roundTimeDelta: roundTime - state.roundTime,
-      },
-    });
+function answer(s: GameState, side: Side): GameState {
+  if (side === 'up') {
+    if (!canMaybe(s)) return s;
+    return answerRight({ ...s, maybesLeft: s.maybesLeft - 1 }, wanted(s) ?? true, true);
   }
-
-  const wrongStreak = state.wrongStreak + 1;
-  let penalty = 0;
-  let seconds: number = CONFIG.seconds.wrong;
-  let streak = wrongStreak;
-  if (wrongStreak === 5) {
-    penalty = CONFIG.points.wrongStreak5;
-    seconds = CONFIG.seconds.wrongStreak5;
-    streak = 0;
-  } else if (wrongStreak === 3) {
-    penalty = CONFIG.points.wrongStreak3;
-    seconds = CONFIG.seconds.wrongStreak3;
+  const yes = (side === 'right') !== isMirrored(s);
+  switch (s.phase) {
+    case 'start':
+    case 'over':
+      return yes === startsOnYes(s) ? newRun(s) : nudgeOn(s);
+    case 'ready':
+      if (yes) return beginLevel(s);
+      return emit({ ...s, waiting: true, settle: CONFIG.settle.nudge, serial: s.serial + 1 }, { type: 'nudge' });
+    case 'reward':
+      return yes ? take(s, s.offers[s.offerIndex]) : browse(s, (s.offerIndex + 1) % s.offers.length);
+    case 'playing': {
+      const want = wanted(s);
+      return want === null || want === yes ? answerRight(s, yes, false) : answerWrong(s, false);
+    }
   }
-  const roundTime = clampRound(state.roundTime + seconds);
-  const timeLeft = state.timeLeft + seconds;
-  const next: GameState = {
-    ...state,
-    // The score never goes below zero; only the clock ends a game.
-    score: Math.max(0, state.score - speed + penalty),
-    wrongTotal: state.wrongTotal + 1,
-    correctStreak: 0,
-    wrongStreak: streak,
-    roundTime,
-    timeLeft: Math.max(0, timeLeft),
-    lastEvent: {
-      seq,
-      correct,
-      points: penalty ? [-speed, penalty] : [-speed],
-      roundTimeDelta: roundTime - state.roundTime,
-    },
-  };
-  if (timeLeft <= 0) return endGame(next, 'timeout');
-  return withNewCard(next);
 }
 
-export function reduce(state: GameState, action: Action): GameState {
+function browse(s: GameState, index: number): GameState {
+  return emit({ ...s, offerIndex: index, settle: CONFIG.settle.next, serial: s.serial + 1 }, { type: 'browse' });
+}
+
+export function reduce(s: GameState, action: Action): GameState {
   switch (action.type) {
     case 'answer':
-      if (!canAnswer(state)) return state;
-      if (state.phase === 'start' || state.phase === 'over') {
-        return action.yes === startsOnYes(state) ? newGame(state) : nudge(state);
-      }
-      return answer(state, action.yes);
+      return canAnswer(s) ? answer(s, action.side) : s;
+
+    case 'offer':
+      return s.phase === 'reward' && !s.paused && action.index !== s.offerIndex && action.index in s.offers
+        ? browse(s, action.index)
+        : s;
 
     case 'tick': {
-      if (action.dt <= 0) return state;
-      if (state.settle > 0) {
-        // Snap a float remainder of summed frame times (0.8 - 0.7 - 0.1 > 0) to zero.
-        const settle = state.settle - action.dt;
-        return { ...state, settle: settle < 1e-9 ? 0 : settle };
+      if (action.dt <= 0 || s.paused) return s;
+      if (s.settle > 0) {
+        // Snap the float remainder of summed frame times to zero.
+        const settle = s.settle - action.dt;
+        return { ...s, settle: settle < 1e-9 ? 0 : settle };
       }
-      if (state.phase !== 'playing') return state;
-      const timeLeft = state.timeLeft - action.dt;
-      const next = { ...state, timeLeft: Math.max(0, timeLeft), elapsed: state.elapsed + action.dt };
-      return timeLeft <= 0 ? endGame(next, 'timeout') : next;
+      if (s.phase !== 'playing') return s;
+      const timeLeft = s.timeLeft - action.dt;
+      if (timeLeft > 0) return { ...s, timeLeft, age: s.age + action.dt };
+      const spent = { ...s, timeLeft: 0, age: s.limit };
+      // Echo's first card is only there to be remembered.
+      return wanted(s) === null ? dealCard({ ...spent, done: s.done + 1 }) : answerWrong(spent, true);
     }
 
     case 'pause':
-      return state.phase === 'playing' ? { ...state, phase: 'paused' } : state;
+      return s.paused ? s : { ...s, paused: true };
 
-    case 'resume':
-      // A new card on resume: pausing must not give free thinking time.
-      return state.phase === 'paused' ? withNewCard({ ...state, phase: 'playing' }) : state;
+    case 'resume': {
+      if (!s.paused) return s;
+      const resumed = { ...s, paused: false };
+      // Another card of the same kind: a pause gives no free thinking time and no way round a kind. The card before stays the same.
+      return s.phase === 'playing' ? dealCard({ ...resumed, card: s.previous }, s.card?.kind) : resumed;
+    }
 
     case 'restart':
-      return newGame(state);
+      return newRun({ ...s, paused: false });
   }
-}
-
-/** True when the card on the table takes a yes or a no: every card, except while the game is paused and while a card settles. */
-export function canAnswer(state: GameState): boolean {
-  return state.phase !== 'paused' && state.settle === 0;
-}
-
-/** True while the clock must keep ticking: a game is running or a card is settling. */
-export function needsClock(state: GameState): boolean {
-  return state.phase === 'playing' || state.settle > 0;
-}
-
-/** The question the start or game-over card shows (a playful card after a no); null on the other cards. */
-export function questionText(state: GameState): string | null {
-  if (state.phase !== 'start' && state.phase !== 'over') return null;
-  if (state.nudge) return TEXTS.playful[state.nudge.index].text;
-  return state.phase === 'start' ? TEXTS.newGame : TEXTS.playAgain;
-}
-
-/** Identity of the card on the table: a new key is a new card, which enters with its animation. */
-export function cardKey(state: GameState): string {
-  return `${state.phase}-${state.card.id}-${state.nudge?.seq ?? 0}`;
-}
-
-/** True while one more correct answer wins the game. */
-export function isWinNext(state: GameState): boolean {
-  return state.phase === 'playing' && state.roundTime >= CONFIG.clock.max;
-}
-
-/** True when the clock is about to run out. */
-export function isLastChance(state: GameState): boolean {
-  return state.phase === 'playing' && state.timeLeft <= CONFIG.clock.min;
 }
