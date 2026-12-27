@@ -809,43 +809,57 @@ s.word {
   transform: translateY(-5px) rotate(-3deg);
 }
 
-/* The answers are words on the table, not boxes. */
 .controls {
   grid-area: controls;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
 }
 .answer {
-  min-width: 92px;
-  min-height: 60px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 58px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 9px;
-  padding: 0 8px;
-  font: 400 23px/1 var(--loud);
-  text-shadow: 2px 2px 0 var(--ink), 4px 4px 0 var(--ink);
-  transform: skewX(-8deg) rotate(-3deg);
-  transition: scale 0.08s;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--face);
+  font: 900 25px/1 var(--text);
+  text-shadow: 2px 2px 0 rgb(23 11 32 / 0.75);
+  box-shadow: inset 0 0 0 2px var(--ink), inset 0 -7px 0 rgb(23 11 32 / 0.28), 0 5px 0 var(--ink);
+  transition: transform 0.06s, box-shadow 0.06s;
 }
 .answer:active {
-  scale: 0.9;
+  transform: translateY(5px);
+  box-shadow: inset 0 0 0 2px var(--ink), inset 0 -3px 0 rgb(23 11 32 / 0.28), 0 0 0 var(--ink);
 }
 .answer.at-right {
   flex-direction: row-reverse;
-  transform: skewX(-8deg) rotate(3deg);
 }
 .answer.is-yes {
-  color: var(--yes-lit);
+  --face: #0e9f74;
 }
 .answer.is-no {
-  color: #ff6f8f;
+  --face: #e8204f;
 }
 .answer.is-maybe {
-  min-width: 0;
-  color: var(--gold);
-  font-size: 18px;
-  transform: skewX(-8deg);
+  --face: var(--gold);
+  flex: 0 1 auto;
+  padding: 0 14px;
+  color: var(--ink);
+  text-shadow: none;
+  font-size: 19px;
+}
+/* The three offers lie between the answers. */
+.phase-reward .answer {
+  flex: none;
+  width: calc(50% - 86px);
+}
+.phase-reward .key {
+  display: none;
 }
 .key {
   font: 900 21px/1 var(--text);
@@ -1003,10 +1017,11 @@ s.word {
 }
 @media (max-width: 350px) {
   .answer {
-    min-width: 76px;
-    font-size: 20px;
+    height: 50px;
+    font-size: 21px;
   }
   .answer.is-maybe {
+    padding: 0 10px;
     font-size: 16px;
   }
 }
@@ -1050,11 +1065,12 @@ s.word {
   }
   .answer.at-left {
     grid-area: no;
-    justify-self: start;
   }
   .answer.at-right {
     grid-area: yes;
-    justify-self: end;
+  }
+  .phase-reward .answer {
+    width: auto;
   }
   .answer.is-maybe {
     grid-area: hud;
