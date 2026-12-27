@@ -3,7 +3,7 @@ import { canMaybe, inRun, type GameState } from '../game/engine';
 import { LANGS } from '../i18n';
 import type { Settings } from '../storage';
 import { canVibrate } from '../fx/sound';
-import { giftDoes, type Words } from './CardFace';
+import { bossRule, giftDoes, type Words } from './CardFace';
 import { DealIcon } from './DealIcon';
 import { count, type CurseId, type GiftId } from '../game/deals';
 
@@ -87,11 +87,11 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
           {run && state.boss && (
             <section className="boss-rule">
               <h3>{t(`boss.${state.boss}`)}</h3>
-              <p>{t(`boss.${state.boss}.rule`)}</p>
+              <p>{t(bossRule(state))}</p>
             </section>
           )}
           {run && state.gifts.length + state.curses.length === 0 && <p className="quiet">{t('pause.none')}</p>}
-          {run && <Held title={t('pause.gifts')} ids={state.gifts} kind="gift" does={(id) => giftDoes(id, t, state.armourLeft)} t={t} />}
+          {run && <Held title={t('pause.gifts')} ids={state.gifts} kind="gift" does={(id) => giftDoes(id, t, state.level, state.armourLeft)} t={t} />}
           {run && <Held title={t('pause.curses')} ids={state.curses} kind="curse" does={(id) => t(`curse.${id}.does`)} t={t} />}
           <section className="settings">
             <Choice label={t('settings.sound')} value={settings.sound} options={onOff} onChange={(sound) => onSettings({ ...settings, sound })} />

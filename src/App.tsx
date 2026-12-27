@@ -20,7 +20,7 @@ import { loadGame, loadSettings, saveBest, saveRun, saveSettings, type Settings 
 import { paletteFor, startBackdrop, type Backdrop } from './fx/backdrop';
 import { startParticles, type Particles } from './fx/particles';
 import { sense, soundsFor, wakeSound } from './fx/sound';
-import { CardFace, cardColour, spoken, type Words } from './ui/CardFace';
+import { bossRule, CardFace, cardColour, spoken, type Words } from './ui/CardFace';
 import { Answer, type Reply } from './ui/Answer';
 import { Hearts } from './ui/Hearts';
 import { Menu } from './ui/Menu';
@@ -179,13 +179,13 @@ export default function App() {
       const b = backdrop.current;
       switch (e.type) {
         case 'right': {
-          setReply({ key, right: true, fact: e.fact, said: null, gain: `+${num(e.points)}${e.combo > 1 ? `  ×${e.combo}` : ''}` });
+          setReply({ key, right: true, fact: e.fact, said: null, gain: `+${num(e.points)}${e.combo > 1 ? `  ${t('fb.combo')} ×${e.combo}` : ''}` });
           bits?.burst(cx, cy, e.comboUp ? 44 : 16, YES_COLOURS, 'paper', e.comboUp ? 1.7 : 1.35);
           if (b) b.kick = Math.max(b.kick, e.comboUp ? 1 : 0.35);
           break;
         }
         case 'wrong': {
-          setReply({ key, right: false, fact: e.fact, said: e.said, gain: [e.saved && t(`fb.${e.saved}`), !e.saved && e.timeout && t('fb.time'), e.lost > 0 && `−${num(e.lost)}`].filter(Boolean).join('  ') || null });
+          setReply({ key, right: false, fact: e.fact, said: e.said, gain: [e.saved && t(`fb.${e.saved}`), !e.saved && e.timeout && t('fb.time'), e.lost > 0 && `−${num(e.lost)}`, e.combo[0] > e.combo[1] && `×${e.combo[0]} → ×${e.combo[1]}`].filter(Boolean).join('  ') || null });
           bits?.burst(hx, hy, e.saved ? 10 : 22, e.saved ? ['#19e3e6', '#f4e9d2'] : HEART_COLOURS, e.saved ? 'dot' : 'heart', 0.8);
           if (!e.saved && !calmQuery.matches)
             table.current?.animate(
@@ -201,11 +201,16 @@ export default function App() {
           bits?.burst(cx, cy, e.boss || e.perfect ? 80 : 36, ['#ffd21f', '#ff2e88', '#19e3e6', '#f4e9d2'], 'paper', 2);
           if (b) b.kick = 1;
           break;
+        case 'browse':
+          setReply(null);
+          break;
         case 'found':
+          setReply(null);
           bits?.burst(cx, cy, 60, ['#ffd21f', '#ff2e88', '#19e3e6'], 'paper', 1.9);
           if (b) b.kick = 1;
           break;
         case 'took':
+          setReply(null);
           bits?.burst(cx, cy, 24, ['#ffd21f', '#f4e9d2'], 'dot', 1.8);
           if (b) b.kick = 1;
           break;
@@ -327,12 +332,16 @@ export default function App() {
   /** A quiet line for the place above the card while no answer stands there. */
   const line =
     playing && state.boss
-        ? t(state.boss === 'echo' && !state.previous ? 'hint.remember' : `boss.${state.boss}.rule`)
-        : playing && state.done === 0 && canMaybe(state)
+        ? t(state.boss === 'echo' && !state.previous ? 'hint.remember' : bossRule(state))
+        : state.phase === 'reward' && state.step === 'offer'
+          ? t('hint.keep')
+          : playing && state.done === 0 && canMaybe(state)
           ? t('hint.maybe')
           : null;
 
-  const choosing = state.phase === 'reward';
+  // The praise after a level still belongs to the level: the last answer stands above its card.
+  const choosing = state.phase === 'reward' && state.step !== 'cleared';
+  const room = Math.min(state.maxHearts, Math.max(state.mostHearts, state.hearts));
   /** What the player holds: small at the top while cards are played, large above the card while a deal is chosen. */
   const held = run && state.gifts.length + state.curses.length > 0 && (
     <button className="held" onClick={() => openMenu()} aria-label={t('hud.held', { n: state.gifts.length, m: state.curses.length })}>
@@ -343,6 +352,7 @@ export default function App() {
               {state[kind].map((id, i) => (
                 <i key={i}>
                   <DealIcon id={id} />
+                  {id === 'armour' && <b>{state.armourLeft}</b>}
                 </i>
               ))}
             </span>
@@ -392,10 +402,10 @@ export default function App() {
             {run && (
               <Hearts
                 hearts={state.hearts}
-                max={state.maxHearts}
+                max={room}
                 danger={beating}
                 beat={Math.max(0.28, Math.min(0.65, share * 1.5))}
-                label={t('hud.hearts', { n: state.hearts, max: state.maxHearts })}
+                label={t('hud.hearts', { n: state.hearts, max: room })}
               />
             )}
             <button className="menu-button" onClick={() => openMenu()} aria-label={t('hud.menu')}>
@@ -418,7 +428,7 @@ export default function App() {
         <main className="table" ref={table}>
           <div className="stack" ref={stack}>
             <div className="above">
-              {reply && !(choosing && state.step !== 'cleared') ? <Answer key={reply.key} reply={reply} t={t} /> : choosing ? held : line && <p className="line">{line}</p>}
+              {reply && !choosing ? <Answer key={reply.key} reply={reply} t={t} /> : choosing && held ? held : line && <p className="line">{line}</p>}
             </div>
             <div className="deck">
               {/* What is left of the level lies under the card. */}

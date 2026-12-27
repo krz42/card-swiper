@@ -7,7 +7,7 @@ const BEST_KEY = 'card-swiper.best.v2';
 const SETTINGS_KEY = 'card-swiper.settings';
 const RUN_KEY = 'card-swiper.run';
 /** Raise it when a saved run of an older version no longer fits the rules. */
-const RUN_VERSION = 4;
+const RUN_VERSION = 5;
 
 export interface Settings {
   sound: boolean;

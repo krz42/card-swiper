@@ -152,9 +152,9 @@ function giftFits(id: GiftId, h: Holder): boolean {
     // Stingy bosses would keep the hunter's heart.
     case 'bossHunter':
       return !h.curses.includes('noHeal');
-    // The trick cards are not in the deck before level 4.
+    // All three kinds of trick cards are in the deck from level 7.
     case 'trickster':
-      return h.level >= 3;
+      return h.level >= 6;
     default:
       return true;
   }

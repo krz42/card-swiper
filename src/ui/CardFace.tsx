@@ -19,7 +19,12 @@ const cheer = (s: GameState, t: T) =>
 
 /** What the choice will be like, and why. */
 const clearedNote = (s: GameState, t: T) =>
-  s.mistakes === 0 ? t('reward.clean', { n: CONFIG.points.perfect * s.level }) : t('reward.withCurse');
+  [
+    s.bossHeart && t(s.bossHeart === 'given' ? 'reward.heart' : 'reward.noHeart'),
+    s.mistakes === 0 ? t('reward.clean', { n: CONFIG.points.perfect * s.level }) : t('reward.withCurse'),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 const randomNote = (s: GameState) => (s.mistakes === 0 ? 'reward.randomClean' : 'reward.randomCurse');
 
@@ -36,15 +41,19 @@ function askOf(s: GameState): string {
     case 'random':
       return `reward.random${deal}`;
     case 'found':
-      return s.waiting ? 'ready.waiting' : 'reward.go';
+      return s.waiting ? 'reward.waiting' : `reward.go${deal}`;
   }
 }
 
-/** Only the armour counts something: the mistakes it still takes. */
-export const giftDoes = (id: GiftId, t: T, armourLeft: number = CONFIG.armour) => t(`gift.${id}.does`, { n: armourLeft });
+/** Mirra and the curse that swaps the sides undo each other. */
+export const bossRule = (s: GameState) => `boss.${s.boss}.${s.boss === 'mirra' && s.curses.includes('mirror') ? 'undone' : 'rule'}`;
 
-const dealSpoken = ({ gift, curse }: Deal, t: T) =>
-  `${t(`gift.${gift}`)}. ${giftDoes(gift, t)}` + (curse ? ` ${t('reward.but')} ${t(`curse.${curse}`)}. ${t(`curse.${curse}.does`)}` : '');
+/** What a gift does; the armour counts the mistakes it still takes, the tip its points. */
+export const giftDoes = (id: GiftId, t: T, level: number, armourLeft: number = CONFIG.armour) =>
+  t(`gift.${id}.does`, { n: armourLeft, p: CONFIG.points.tip * level });
+
+const dealSpoken = ({ gift, curse }: Deal, t: T, level: number) =>
+  `${t(`gift.${gift}`)}. ${giftDoes(gift, t, level)}` + (curse ? ` ${t('reward.but')} ${t(`curse.${curse}`)}. ${t(`curse.${curse}.does`)}` : '');
 
 /** The card on the table in words, read aloud when it changes. */
 export function spoken(s: GameState, { t, lang }: Words): string {
@@ -55,10 +64,10 @@ export function spoken(s: GameState, { t, lang }: Words): string {
     case 'over':
       return nudge ?? `${t('over.title')}. ${s.score}. ${t('over.ask')}`;
     case 'ready':
-      return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(`boss.${s.boss}.rule`)}` : ''} ${t('ready.ask')}`;
+      return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(bossRule(s))}` : ''} ${t('ready.ask')}`;
     case 'reward': {
       const deal = dealShown(s);
-      if (deal) return `${dealSpoken(deal, t)} ${t(askOf(s))}`;
+      if (deal) return `${dealSpoken(deal, t, s.level)} ${t(askOf(s))}`;
       if (s.step === 'skip') return t(askOf(s));
       return s.step === 'random' ? `${t(askOf(s))} ${t(randomNote(s))}` : `${cheer(s, t)} ${clearedNote(s, t)} ${t(askOf(s))}`;
     }
@@ -125,7 +134,7 @@ function DealFace({ state: s, deal: { gift, curse }, t }: { state: GameState; de
       </div>
       <div className="band">
         <h2>{t(`gift.${gift}`)}</h2>
-        <p>{giftDoes(gift, t)}</p>
+        <p>{giftDoes(gift, t, s.level)}</p>
       </div>
       {curse && (
         <div className="curse">
@@ -200,10 +209,11 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
             <div className="art-box">
               <span className="rays" />
               <Sign id={s.boss} />
+              <span className="tag">{t('hud.boss')}</span>
             </div>
             <div className="band">
               <h2>{t(`boss.${s.boss}`)}</h2>
-              <p>{t(`boss.${s.boss}.rule`)}</p>
+              <p>{t(bossRule(s))}</p>
               {ask}
             </div>
           </div>

@@ -277,7 +277,7 @@ function makeDice(rng: Rng, d: number, yes: boolean): Draft {
     return { art, prompt: { key: 'q.diceSum', params: { n } }, answer: yes, because: equals(all, n) };
   }
   const n = yes ? sum - rng.int(1, 2) : sum + rng.int(0, 2);
-  return { art, prompt: { key: 'q.more', params: { n } }, answer: yes, because: compared(all, false, n, yes) };
+  return { art, prompt: { key: 'q.diceMore', params: { n } }, answer: yes, because: compared(all, false, n, yes) };
 }
 
 // ---------- tricks ----------

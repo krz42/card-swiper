@@ -36,7 +36,7 @@ function playOne(bot: Bot, seed: number, give: GiftId | CurseId | null = null, c
       if (s.phase === 'reward') {
         seconds += 3;
         // Any of the three open deals, as good as another.
-        const want = { cleared: choose !== 'skip', skip: true, offer: choose === 'take' && (s.offerIndex === 2 || rng.chance(0.4)), random: true, found: true };
+        const want = { cleared: choose !== 'skip', skip: false, offer: choose === 'take' && (s.offerIndex === 2 || rng.chance(0.4)), random: true, found: true };
         press(want[s.step]);
         continue;
       }

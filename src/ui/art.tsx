@@ -206,8 +206,7 @@ function Twin({ cells, turnA, turnB, mirrored }: Extract<Art, { type: 'twin' }>)
   );
   return (
     <svg viewBox="-5 -2.6 10 5.2" className="art art-wide">
-      <g transform={`translate(-2.5 0) rotate(${turnA})`}>{piece(CREAM)}</g>
-      <line y1="-2" y2="2" stroke={INK} strokeWidth="0.1" strokeDasharray="0.2 0.2" />
+      <g transform={`translate(-2.5 0) rotate(${turnA})`}>{piece('var(--accent)')}</g>
       <g transform={`translate(2.5 0) rotate(${turnB}) scale(${mirrored ? -1 : 1} 1)`}>{piece('var(--accent)')}</g>
     </svg>
   );
@@ -266,7 +265,7 @@ export function KindGlyph({ kind }: { kind: KindId }) {
   const s = { fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'square' as const, strokeLinejoin: 'miter' as const };
   const d: Record<KindId, string> = {
     sum: 'M12 5V19M5 12H19',
-    parity: 'M8 5V19M16 5V19',
+    parity: 'M7 6.5V6.6M17 6.5V6.6M12 17V17.1',
     than: 'M7 5L17 12L7 19',
     versus: 'M9 6L3 12L9 18M15 6L21 12L15 18',
     faces: 'M8.5 9V9.5M15.5 9V9.5M8 15H16M7.5 3H16.5L21 7.5V16.5L16.5 21H7.5L3 16.5V7.5Z',

@@ -91,12 +91,16 @@ describe('a run', () => {
       s = say(s, false);
     }
     expect(s.step).toBe('random');
-    expect(say(s, false)).toMatchObject({ step: 'offer', offerIndex: 0, offers });
-    const second = say(say(s, false), false);
+    // Whoever refuses that one too may see the three again, or go on with nothing.
+    const last = say(s, false);
+    expect(last.step).toBe('skip');
+    expect(say(last, false)).toMatchObject({ level: 2, gifts: [], curses: [] });
+    expect(say(last, true)).toMatchObject({ step: 'offer', offerIndex: 0, offers });
+    const second = say(say(last, true), false);
     expect(say(second, true)).toMatchObject({ level: 2, gifts: GIFTS[offers[1].gift].once ? [] : [offers[1].gift] });
     s = say(s, true);
-    expect(s).toMatchObject({ step: 'found', offers });
-    // It cannot be given back: a no only waits.
+    // It works at once and cannot be given back: a no only waits.
+    expect(s).toMatchObject({ step: 'found', offers, gifts: GIFTS[offers[3].gift].once ? [] : [offers[3].gift] });
     expect(say(s, false)).toMatchObject({ step: 'found', waiting: true, offers });
     for (const end of [s, say(s, false)]) expect(say(end, true)).toMatchObject({ level: 2, gifts: GIFTS[offers[3].gift].once ? [] : [offers[3].gift] });
   });
@@ -104,8 +108,8 @@ describe('a run', () => {
   it('nobody has to take a deal, but the question comes twice', () => {
     const s = say(playLevel(start()), false);
     expect(s.step).toBe('skip');
-    expect(say(s, false).step).toBe('offer');
-    expect(say(s, true)).toMatchObject({ level: 2, gifts: [], curses: [] });
+    expect(say(s, true).step).toBe('offer');
+    expect(say(s, false)).toMatchObject({ level: 2, gifts: [], curses: [] });
   });
 
   it('a level with nothing new to show starts at once', () => {
@@ -266,7 +270,8 @@ describe('gifts and curses', () => {
 
   it('stingy bosses give no heart', () => {
     expect(playLevel(withRules([], 'blink', { hearts: 1 })).hearts).toBe(2);
-    expect(playLevel(withRules(['noHeal'], 'blink', { hearts: 1 })).hearts).toBe(1);
+    expect(playLevel(withRules([], 'blink', { hearts: 1 })).bossHeart).toBe('given');
+    expect(playLevel(withRules(['noHeal'], 'blink', { hearts: 1 }))).toMatchObject({ hearts: 1, bossHeart: 'refused' });
   });
 });
 

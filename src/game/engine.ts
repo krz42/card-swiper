@@ -61,7 +61,7 @@ export interface Fact {
 
 export type GameEvent =
   | { type: 'right'; fact: Fact | null; points: number; combo: number; comboUp: boolean; quick: boolean; maybe: boolean }
-  | { type: 'wrong'; fact: Fact | null; /** What the player said; null when the time ran out. */ said: boolean | null; timeout: boolean; /** Points the toll took for it. */ lost: number; saved: 'armour' | 'phoenix' | null }
+  | { type: 'wrong'; fact: Fact | null; /** What the player said; null when the time ran out. */ said: boolean | null; timeout: boolean; /** Points the toll took for it. */ lost: number; /** The combo before and after. */ combo: [number, number]; saved: 'armour' | 'phoenix' | null }
   | { type: 'healed' }
   | { type: 'level'; perfect: boolean; points: number; boss: BossId | null }
   | { type: 'took'; deal: Deal }
@@ -98,6 +98,10 @@ export interface GameState {
   best: Best;
   hearts: number;
   maxHearts: number;
+  /** The most hearts held in this run; the screen shows room only for these, so nobody starts with one “missing”. */
+  mostHearts: number;
+  /** What a beaten boss did about a heart, for the card after the level. */
+  bossHeart: 'given' | 'refused' | null;
   /** Seconds this card has, and what is left of them. */
   limit: number;
   timeLeft: number;
@@ -162,6 +166,8 @@ export function initialState(seed: number, best: Best = { score: 0, level: 0 }):
     best,
     hearts: CONFIG.hearts.start,
     maxHearts: CONFIG.hearts.max,
+    mostHearts: CONFIG.hearts.start,
+    bossHeart: null,
     limit: 1,
     timeLeft: 1,
     age: 0,
@@ -400,12 +406,13 @@ function advance(s: GameState): GameState {
   if (s.boss && !has(s, 'noHeal')) next = heal(next);
   if (s.boss && has(s, 'bossHunter')) next = heal(next);
 
+  next = { ...next, bossHeart: next.hearts > s.hearts ? 'given' : s.boss && has(s, 'noHeal') ? 'refused' : null };
   const [offers, rolled] = withRng(next, (rng) => drawDeals(rng, { ...next, boss: s.boss !== null }, perfect));
   return { ...rolled, phase: 'reward', step: 'cleared', waiting: false, offers, offerIndex: 0, settle: CONFIG.settle.reward, serial: s.serial + 1 };
 }
 
 function heal(s: GameState): GameState {
-  return s.hearts < s.maxHearts ? emit({ ...s, hearts: s.hearts + 1 }, { type: 'healed' }) : s;
+  return s.hearts < s.maxHearts ? emit({ ...s, hearts: s.hearts + 1, mostHearts: Math.max(s.mostHearts, s.hearts + 1) }, { type: 'healed' }) : s;
 }
 
 function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
@@ -442,6 +449,7 @@ function answerWrong(s: GameState, said: boolean | null): GameState {
   const phoenix = !armoured && s.hearts === 1 && has(s, 'phoenix');
   const hearts = armoured ? s.hearts : phoenix ? Math.min(CONFIG.phoenixHearts, s.maxHearts) : s.hearts - 1;
   const armourLeft = s.armourLeft - (armoured ? 1 : 0);
+  const streak = has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0;
   const timeout = said === null;
   // The mistake that ends the run takes no points: the final score is the one the player saw.
   const toll = hearts === 0 ? 0 : CONFIG.lose.toll * held(s, 'toll');
@@ -457,9 +465,9 @@ function answerWrong(s: GameState, said: boolean | null): GameState {
       mistakes: s.mistakes + 1,
       wrongTotal: s.wrongTotal + 1,
       unbroken: 0,
-      streak: has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0,
+      streak,
     },
-    { type: 'wrong', fact: factOf(s), said, timeout, lost, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
+    { type: 'wrong', fact: factOf(s), said, timeout, lost, combo: [combo(s), 1 + held(s, 'headStart') + Math.floor(streak / comboEvery(s))], saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
   );
   if (hearts === 0) return endRun(next);
   const after = advance(next);
@@ -505,7 +513,8 @@ function fitHearts(s: GameState): GameState {
   return { ...s, maxHearts, hearts: Math.min(s.hearts, maxHearts) };
 }
 
-function take(s: GameState, deal: Deal): GameState {
+/** The deal is the player's from here on, with all it does at once. */
+function own(s: GameState, deal: Deal): GameState {
   const { gift, curse } = deal;
   // A cleansing takes the last curse away before the new one comes.
   const curses = gift === 'cleanse' ? s.curses.slice(0, -1) : s.curses;
@@ -520,8 +529,10 @@ function take(s: GameState, deal: Deal): GameState {
   if (gift === 'tip') next = { ...next, score: next.score + CONFIG.points.tip * s.level };
   if (curse === 'burn') next = { ...next, score: next.score - Math.floor(next.score * CONFIG.lose.burn) };
   if (curse === 'heartNow') next = { ...next, hearts: Math.max(1, next.hearts - 1) };
-  return nextLevel(next, curse === 'earlyBoss');
+  return next;
 }
+
+const take = (s: GameState, deal: Deal) => nextLevel(own(s, deal), deal.curse === 'earlyBoss');
 
 function choose(s: GameState, yes: boolean): GameState {
   const show = (step: Step, offerIndex = 0) =>
@@ -530,16 +541,17 @@ function choose(s: GameState, yes: boolean): GameState {
     case 'cleared':
       return show(yes ? 'offer' : 'skip');
     case 'skip':
-      return yes ? nextLevel(s) : show('offer');
+      // Who keeps saying no gets nothing: a no means a no here too.
+      return yes ? show('offer') : nextLevel(s);
     case 'offer':
       if (yes) return take(s, s.offers[s.offerIndex]);
       return s.offerIndex + 1 < OFFERS ? show('offer', s.offerIndex + 1) : show('random');
     case 'random':
-      if (!yes) return show('offer');
-      return emit({ ...s, step: 'found', settle: CONFIG.settle.reward, serial: s.serial + 1 }, { type: 'found', deal: s.offers[OFFERS] });
-    // It is already the player's; a no only asks for a moment, like on the card before a level.
+      if (!yes) return show('skip');
+      return emit({ ...own(s, s.offers[OFFERS]), step: 'found', settle: CONFIG.settle.reward, serial: s.serial + 1 }, { type: 'found', deal: s.offers[OFFERS] });
+    // It works already; a no only asks for a moment, like on the card before a level.
     case 'found':
-      return yes ? take(s, s.offers[OFFERS]) : { ...show('found'), waiting: true };
+      return yes ? nextLevel(s, s.offers[OFFERS].curse === 'earlyBoss') : { ...show('found'), waiting: true };
   }
 }
 

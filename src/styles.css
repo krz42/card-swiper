@@ -158,6 +158,20 @@ button {
   flex: 0 1 calc(var(--icon) * 0.86);
   min-width: 0;
 }
+/* Mistakes the armour still takes. */
+.held i {
+  position: relative;
+}
+.held b {
+  position: absolute;
+  left: calc(var(--icon) * 0.5);
+  bottom: -3px;
+  width: calc(var(--icon) * 0.56);
+  font: 900 calc(var(--icon) * 0.52) / 1.1 var(--text);
+  text-align: center;
+  color: var(--bone);
+  background: var(--ink);
+}
 .held i:last-child {
   flex-shrink: 0;
 }
@@ -330,12 +344,13 @@ button {
   background: var(--yes-lit);
   transform: skewX(-8deg);
 }
-.word.is-no {
+/* Here a colour says right or wrong, not yes or no. */
+.is-wrong .word {
+  background: var(--bone);
+}
+.is-wrong s.word {
   color: #fff;
   background: var(--no);
-}
-s.word {
-  opacity: 0.65;
   text-decoration-thickness: 0.16em;
 }
 .gain {
@@ -518,6 +533,12 @@ s.word {
 .band p + .prompt,
 .band h2 ~ .prompt {
   color: #6ff0e2;
+}
+/* The line shows where the bottom is: 6 or 9, + or ×. */
+.is-dizzy .art-lines > div,
+.is-dizzy .stair-number {
+  text-decoration: underline 0.09em;
+  text-underline-offset: 0.12em;
 }
 .is-dizzy {
   animation: dizzy 12s linear infinite;
