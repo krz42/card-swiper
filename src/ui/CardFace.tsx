@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { CONFIG, dealShown, freshKinds, isUpside, type GameState } from '../game/engine';
-import { KINDS, KIND_IDS, type KindId, type Lang } from '../game/cards';
-import { GIFTS, OFFERS, type Deal } from '../game/deals';
+import type { KindId, Lang } from '../game/cards';
+import { GIFTS, OFFERS, type Deal, type GiftId } from '../game/deals';
 import { NUDGES } from '../game/nudges';
 import type { T } from '../i18n';
 import { CardArt, KindGlyph, describeArt } from './art';
@@ -21,8 +21,30 @@ const cheer = (s: GameState, t: T) =>
 const clearedNote = (s: GameState, t: T) =>
   s.mistakes === 0 ? t('reward.clean', { n: CONFIG.points.perfect * s.level }) : t('reward.withCurse');
 
+const randomNote = (s: GameState) => (s.mistakes === 0 ? 'reward.randomClean' : 'reward.randomCurse');
+
+/** What the card of the choice asks. A gift that comes with a curse is a deal, and is called so. */
+function askOf(s: GameState): string {
+  const deal = s.mistakes === 0 ? '' : 'Deal';
+  switch (s.step) {
+    case 'cleared':
+      return `reward.ready${deal}`;
+    case 'skip':
+      return `reward.skip${deal}`;
+    case 'offer':
+      return 'reward.take';
+    case 'random':
+      return `reward.random${deal}`;
+    case 'found':
+      return s.waiting ? 'ready.waiting' : 'reward.go';
+  }
+}
+
+/** Only the armour counts something: the mistakes it still takes. */
+export const giftDoes = (id: GiftId, t: T, armourLeft: number = CONFIG.armour) => t(`gift.${id}.does`, { n: armourLeft });
+
 const dealSpoken = ({ gift, curse }: Deal, t: T) =>
-  `${t(`gift.${gift}`)}. ${t(`gift.${gift}.does`)}` + (curse ? ` ${t('reward.but')} ${t(`curse.${curse}`)}. ${t(`curse.${curse}.does`)}` : '');
+  `${t(`gift.${gift}`)}. ${giftDoes(gift, t)}` + (curse ? ` ${t('reward.but')} ${t(`curse.${curse}`)}. ${t(`curse.${curse}.does`)}` : '');
 
 /** The card on the table in words, read aloud when it changes. */
 export function spoken(s: GameState, { t, lang }: Words): string {
@@ -36,12 +58,9 @@ export function spoken(s: GameState, { t, lang }: Words): string {
       return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(`boss.${s.boss}.rule`)}` : ''} ${t('ready.ask')}`;
     case 'reward': {
       const deal = dealShown(s);
-      if (deal) return `${dealSpoken(deal, t)} ${t(s.step === 'found' ? 'reward.go' : 'reward.take')}`;
-      if (s.step === 'skip') return t('reward.skip');
-      const clean = s.mistakes === 0;
-      return s.step === 'random'
-        ? `${t('reward.random')} ${t(clean ? 'reward.randomClean' : 'reward.randomCurse')}`
-        : `${cheer(s, t)} ${clearedNote(s, t)} ${t('reward.ready')}`;
+      if (deal) return `${dealSpoken(deal, t)} ${t(askOf(s))}`;
+      if (s.step === 'skip') return t(askOf(s));
+      return s.step === 'random' ? `${t(askOf(s))} ${t(randomNote(s))}` : `${cheer(s, t)} ${clearedNote(s, t)} ${t(askOf(s))}`;
     }
     case 'playing': {
       const { art, prompt } = s.card!;
@@ -91,19 +110,6 @@ function Kinds({ kinds, t }: { kinds: KindId[]; t: T }) {
   );
 }
 
-/** The whole deck of a level that brings nothing new. */
-function Deck({ kinds }: { kinds: KindId[] }) {
-  return (
-    <div className="kinds-deck" aria-hidden>
-      {kinds.map((k) => (
-        <span key={k} className={`kind-chip c-${k}`}>
-          <KindGlyph kind={k} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /** A question may begin with a word that is written small elsewhere ("circles"). */
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -115,11 +121,11 @@ function DealFace({ state: s, deal: { gift, curse }, t }: { state: GameState; de
         <span className="rays" />
         <DealIcon id={gift} />
         <span className="foil" />
-        <span className="tag">{s.step === 'found' ? t('reward.found') : `${s.offerIndex + 1} / ${OFFERS}`}</span>
+        <span className="tag">{s.step === 'found' ? t(curse ? 'reward.foundDeal' : 'reward.found') : `${s.offerIndex + 1} / ${OFFERS}`}</span>
       </div>
       <div className="band">
         <h2>{t(`gift.${gift}`)}</h2>
-        <p>{t(`gift.${gift}.does`)}</p>
+        <p>{giftDoes(gift, t)}</p>
       </div>
       {curse && (
         <div className="curse">
@@ -132,7 +138,7 @@ function DealFace({ state: s, deal: { gift, curse }, t }: { state: GameState; de
         </div>
       )}
       <p className="prompt foot" data-testid="question">
-        {t(s.step === 'found' ? 'reward.go' : 'reward.take')}
+        {t(askOf(s))}
       </p>
     </div>
   );
@@ -183,7 +189,6 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
       );
 
     case 'ready': {
-      const fresh = freshKinds(s);
       const ask = (
         <p className="prompt" data-testid="question">
           {s.waiting ? t('ready.waiting') : s.boss ? t('ready.dare') : t('ready.ask')}
@@ -207,8 +212,8 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
         <div className="panel face-ready">
           <div className="art-box">
             <h2>{t('ready.level', { n: s.level })}</h2>
-            <p>{fresh.length > 0 ? t('ready.new') : t('ready.same')}</p>
-            {fresh.length > 0 ? <Kinds kinds={fresh} t={t} /> : <Deck kinds={KIND_IDS.filter((k) => KINDS[k].from <= s.level)} />}
+            <p>{t('ready.new')}</p>
+            <Kinds kinds={freshKinds(s)} t={t} />
           </div>
           <div className="band">{ask}</div>
         </div>
@@ -222,7 +227,7 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
         return (
           <div className="panel face-start">
             <div className="ask-big" data-testid="question">
-              {t('reward.skip')}
+              {t(askOf(s))}
             </div>
           </div>
         );
@@ -235,9 +240,9 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
               <DealIcon id="unseen" />
             </div>
             <div className="band">
-              <p>{t(clean ? 'reward.randomClean' : 'reward.randomCurse')}</p>
+              <p>{t(randomNote(s))}</p>
               <p className="prompt" data-testid="question">
-                {t('reward.random')}
+                {t(askOf(s))}
               </p>
             </div>
           </div>
@@ -253,7 +258,7 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
             <h2>{cheer(s, t)}</h2>
             <p>{clearedNote(s, t)}</p>
             <p className="prompt" data-testid="question">
-              {t('reward.ready')}
+              {t(askOf(s))}
             </p>
           </div>
         </div>

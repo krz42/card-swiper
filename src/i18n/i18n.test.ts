@@ -38,7 +38,7 @@ describe('words', () => {
         }
       }
       for (const k of META_KINDS) known(`q.meta.had.${k}`);
-      for (const g of GIFT_IDS) [`gift.${g}`, `gift.${g}.does`].forEach((k) => known(k));
+      for (const g of GIFT_IDS) { known(`gift.${g}`); known(`gift.${g}.does`, { n: 2 }); }
       for (const c of CURSE_IDS) [`curse.${c}`, `curse.${c}.does`].forEach((k) => known(k));
       for (const b of BOSS_IDS) [`boss.${b}`, `boss.${b}.rule`].forEach((k) => known(k));
       for (const n of NUDGES) known(`nudge.${n.id}`);

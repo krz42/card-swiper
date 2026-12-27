@@ -17,7 +17,7 @@ export const CONFIG = {
   /** Hearts the phoenix comes back with. */
   phoenixHearts: 2,
   /** Seconds for a card of time 1: `first` on level 1, times `shrink` on each next level. With no floor every run ends. */
-  clock: { first: 10, shrink: 0.94, newKind: 1.5, ticktock: 0.7, echo: 1.35, slowSand: 1.2, rush: 0.8, sprint: 0.65, bossTime: 0.75 },
+  clock: { first: 10, shrink: 0.94, newKind: 1.5, ticktock: 0.7, echo: 1.35, slowSand: 1.2, rush: 0.8, sprint: 0.67, bossTime: 0.75 },
   /** `perfect` and `tip` are for every level so far. */
   points: { right: 10, quick: 5, quickDraw: 10, side: 10, tax: -3, perfect: 50, tip: 150 },
   /** A right answer in the first part of the clock is quick. */
@@ -124,7 +124,7 @@ export interface GameState {
   newBest: boolean;
   /** Index in NUDGES of the playful card on the table; null: the card's own question. */
   nudge: number | null;
-  /** The player asked for a moment on the ready card. */
+  /** The player asked for a moment before going on. */
   waiting: boolean;
   /** Seconds before the card on the table takes answers. */
   settle: number;
@@ -401,7 +401,7 @@ function advance(s: GameState): GameState {
   if (s.boss && has(s, 'bossHunter')) next = heal(next);
 
   const [offers, rolled] = withRng(next, (rng) => drawDeals(rng, { ...next, boss: s.boss !== null }, perfect));
-  return { ...rolled, phase: 'reward', step: 'cleared', offers, offerIndex: 0, settle: CONFIG.settle.reward, serial: s.serial + 1 };
+  return { ...rolled, phase: 'reward', step: 'cleared', waiting: false, offers, offerIndex: 0, settle: CONFIG.settle.reward, serial: s.serial + 1 };
 }
 
 function heal(s: GameState): GameState {
@@ -537,9 +537,9 @@ function choose(s: GameState, yes: boolean): GameState {
     case 'random':
       if (!yes) return show('offer');
       return emit({ ...s, step: 'found', settle: CONFIG.settle.reward, serial: s.serial + 1 }, { type: 'found', deal: s.offers[OFFERS] });
-    // It is already the player's: either side goes on.
+    // It is already the player's; a no only asks for a moment, like on the card before a level.
     case 'found':
-      return take(s, s.offers[OFFERS]);
+      return yes ? take(s, s.offers[OFFERS]) : { ...show('found'), waiting: true };
   }
 }
 

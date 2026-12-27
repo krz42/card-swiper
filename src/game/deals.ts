@@ -2,6 +2,8 @@
 // at a new price every time. After a level without mistakes there is no curse. What each one does is in engine.ts, at the
 // rule it changes; the words are in src/i18n (gift.<id>, curse.<id>, ….does), the pictures in src/ui/DealIcon.tsx.
 
+import { isBossLevel } from './bosses';
+import { newKinds } from './cards';
 import type { Rng } from './rng';
 
 export type GiftId =
@@ -147,6 +149,9 @@ function giftFits(id: GiftId, h: Holder): boolean {
       return h.curses.length > 0;
     case 'spareHeart':
       return !h.curses.includes('glass');
+    // Stingy bosses would keep the hunter's heart.
+    case 'bossHunter':
+      return !h.curses.includes('noHeal');
     // The trick cards are not in the deck before level 4.
     case 'trickster':
       return h.level >= 3;
@@ -162,9 +167,11 @@ function curseFits(id: CurseId, gift: GiftId, h: Holder): boolean {
       return h.hearts > 1;
     case 'burn':
       return h.score >= 200;
-    // Bosses come on every third level, and there is none for level 2.
+    case 'noHeal':
+      return !h.gifts.includes('bossHunter');
+    // Not where a boss comes anyway, there is none for level 2, and new kinds of cards are to be met in peace.
     case 'earlyBoss':
-      return h.level >= 2 && (h.level + 1) % 3 !== 0;
+      return h.level >= 2 && !isBossLevel(h.level + 1) && newKinds(h.level + 1).length === 0;
     default:
       return true;
   }

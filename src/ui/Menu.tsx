@@ -3,7 +3,7 @@ import { canMaybe, inRun, type GameState } from '../game/engine';
 import { LANGS } from '../i18n';
 import type { Settings } from '../storage';
 import { canVibrate } from '../fx/sound';
-import type { Words } from './CardFace';
+import { giftDoes, type Words } from './CardFace';
 import { DealIcon } from './DealIcon';
 import { count, type CurseId, type GiftId } from '../game/deals';
 
@@ -33,7 +33,7 @@ function Choice<V>({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
-function Held<Id extends GiftId | CurseId>({ title, ids, kind, t }: { title: string; ids: Id[]; kind: 'gift' | 'curse'; t: Words['t'] }) {
+function Held<Id extends GiftId | CurseId>({ title, ids, kind, does, t }: { title: string; ids: Id[]; kind: 'gift' | 'curse'; does: (id: Id) => string; t: Words['t'] }) {
   if (ids.length === 0) return null;
   return (
     <section>
@@ -49,7 +49,7 @@ function Held<Id extends GiftId | CurseId>({ title, ids, kind, t }: { title: str
                 {t(`${kind}.${id}`)}
                 {count(ids, id) > 1 && ` ×${count(ids, id)}`}
               </b>
-              <small>{t(`${kind}.${id}.does`)}</small>
+              <small>{does(id)}</small>
             </span>
           </li>
         ))}
@@ -91,8 +91,8 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
             </section>
           )}
           {run && state.gifts.length + state.curses.length === 0 && <p className="quiet">{t('pause.none')}</p>}
-          {run && <Held title={t('pause.gifts')} ids={state.gifts} kind="gift" t={t} />}
-          {run && <Held title={t('pause.curses')} ids={state.curses} kind="curse" t={t} />}
+          {run && <Held title={t('pause.gifts')} ids={state.gifts} kind="gift" does={(id) => giftDoes(id, t, state.armourLeft)} t={t} />}
+          {run && <Held title={t('pause.curses')} ids={state.curses} kind="curse" does={(id) => t(`curse.${id}.does`)} t={t} />}
           <section className="settings">
             <Choice label={t('settings.sound')} value={settings.sound} options={onOff} onChange={(sound) => onSettings({ ...settings, sound })} />
             {canVibrate && (

@@ -96,8 +96,9 @@ describe('a run', () => {
     expect(say(second, true)).toMatchObject({ level: 2, gifts: GIFTS[offers[1].gift].once ? [] : [offers[1].gift] });
     s = say(s, true);
     expect(s).toMatchObject({ step: 'found', offers });
-    // Either side goes on with it.
-    for (const yes of [true, false]) expect(say(s, yes)).toMatchObject({ level: 2, gifts: GIFTS[offers[3].gift].once ? [] : [offers[3].gift] });
+    // It cannot be given back: a no only waits.
+    expect(say(s, false)).toMatchObject({ step: 'found', waiting: true, offers });
+    for (const end of [s, say(s, false)]) expect(say(end, true)).toMatchObject({ level: 2, gifts: GIFTS[offers[3].gift].once ? [] : [offers[3].gift] });
   });
 
   it('nobody has to take a deal, but the question comes twice', () => {
@@ -236,7 +237,7 @@ describe('gifts and curses', () => {
     expect(time(['rush']) / time([])).toBeCloseTo(0.8);
     expect(time(['bossTime'], 'mirra') / time([], 'mirra')).toBeCloseTo(0.75);
     expect(time(['bossTime'])).toBeCloseTo(time([]));
-    expect(time(['sprint'], null, 7) / time([], null, 7)).toBeCloseTo(0.65);
+    expect(time(['sprint'], null, 7) / time([], null, 7)).toBeCloseTo(0.67);
     expect(time(['sprint'], null, 6)).toBeCloseTo(time([], null, 6));
   });
 
@@ -426,7 +427,11 @@ describe('the draw of deals', () => {
     expect(gifts({ curses: ['tax'] })).toContain('cleanse');
     expect(gifts({ curses: ['glass'] })).not.toContain('spareHeart');
     expect(curses({ hearts: 1 })).not.toContain('heartNow');
-    expect(curses({ level: 1 })).not.toContain('earlyBoss');
+    // Level 2 has no bosses, 6 has one anyway, 7 brings new kinds of cards.
+    for (const level of [1, 5, 6]) expect(curses({ level })).not.toContain('earlyBoss');
+    expect(curses({ level: 9 })).toContain('earlyBoss');
+    expect(curses({ gifts: ['bossHunter'] })).not.toContain('noHeal');
+    expect(gifts({ curses: ['noHeal'] })).not.toContain('bossHunter');
   });
 
   it('always has something to offer, whatever the player holds', () => {
