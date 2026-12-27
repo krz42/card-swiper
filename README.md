@@ -8,7 +8,7 @@ Play: https://krz42.github.io/card-swiper/
 ## How a run goes
 
 - You have three hearts. A mistake or a card that runs out of time breaks one; a level without mistakes brings one back.
-- A level is ten cards. After each one you choose one of three perks, and they add up.
+- A level is ten cards. After each one you choose one of three deals, and they add up. Every deal gives something and takes something: a second chance, but half of your points burn.
 - Every third level a boss changes one rule: the sides swap, the cards spin, only lies count.
 - New kinds of cards join the deck as you go, and the time gets shorter.
 

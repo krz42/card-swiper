@@ -1,5 +1,5 @@
-// The perks a player can take between levels. What a perk does is in engine.ts, at the rule it changes;
-// its words are in src/i18n (perk.<id>, perk.<id>.does), its picture in src/ui/PerkIcon.tsx.
+// The deals a player can take between levels: every one gives something and takes something. What a deal does is in
+// engine.ts, at the rules it changes; its words are in src/i18n (perk.<id>, perk.<id>.does, perk.<id>.but), its picture in src/ui/PerkIcon.tsx.
 
 import type { Rng } from './rng';
 
@@ -28,7 +28,7 @@ export type PerkId =
   | 'snack'
   | 'tip';
 
-/** A pact is a big gift with a price. A treat works at once and is not kept. */
+/** A pact turns the whole run. A treat works at once and is not kept. */
 export type Rarity = 'common' | 'rare' | 'pact' | 'treat';
 
 export interface Perk {
@@ -71,8 +71,16 @@ export function count(perks: readonly PerkId[], id: PerkId): number {
 
 const OFFERS = 3;
 
-/** Three different perks to choose from. A beaten boss offers rare ones first; a pact is at most one of the three. */
-export function drawOffers(rng: Rng, owned: readonly PerkId[], level: number, afterBoss: boolean, hurt: boolean): PerkId[] {
+/** Deals that would cancel each other. */
+const AGAINST: Partial<Record<PerkId, PerkId>> = {
+  mathDegree: 'sharpEye',
+  sharpEye: 'mathDegree',
+  optimist: 'pessimist',
+  pessimist: 'optimist',
+};
+
+/** Three different deals to choose from. A beaten boss offers rare ones first; a pact is at most one of the three. */
+export function drawOffers(rng: Rng, owned: readonly PerkId[], level: number, afterBoss: boolean, hearts: { now: number; max: number }): PerkId[] {
   const offers: PerkId[] = [];
   const pool = (rarity: Rarity) =>
     PERK_IDS.filter(
@@ -81,7 +89,10 @@ export function drawOffers(rng: Rng, owned: readonly PerkId[], level: number, af
         !offers.includes(id) &&
         count(owned, id) < PERKS[id].max &&
         // A heart is no gift to someone who has them all.
-        (id !== 'snack' || hurt) &&
+        (id !== 'snack' || hearts.now < hearts.max) &&
+        // The tip costs a heart, and never the last one.
+        (id !== 'tip' || hearts.now > 1) &&
+        !(AGAINST[id] && owned.includes(AGAINST[id])) &&
         // Glass caps the hearts, so one more would do nothing.
         (id !== 'spareHeart' || !owned.includes('glassPact')) &&
         // The trick cards are not in the deck before level 4.

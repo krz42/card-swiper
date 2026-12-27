@@ -26,7 +26,7 @@ export function spoken(s: GameState, { t, lang }: Words): string {
       return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(`boss.${s.boss}.rule`)}` : ''} ${t('ready.ask')}`;
     case 'reward': {
       const id = s.offers[s.offerIndex];
-      return `${t(`perk.${id}`)}. ${t(`perk.${id}.does`)} ${t('reward.take')}`;
+      return `${t(`perk.${id}`)}. ${t(`perk.${id}.does`)} ${t(`perk.${id}.but`)} ${t('reward.take')}`;
     }
     case 'playing': {
       const { art, prompt } = s.card!;
@@ -180,6 +180,7 @@ function Face({ state: s, words: { t, lang, num }, hidden }: Props) {
           <div className="band">
             <h2>{t(`perk.${id}`)}</h2>
             <p>{t(`perk.${id}.does`)}</p>
+            <p className="but">{t(`perk.${id}.but`)}</p>
             <p className="prompt" data-testid="question">
               {t('reward.take')}
             </p>

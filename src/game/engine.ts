@@ -12,10 +12,14 @@ export const CONFIG = {
   hearts: { start: 3, max: 4 },
   levelCards: 10,
   /** Seconds for a card of time 1: `first` on level 1, times `shrink` on each next level. With no floor every run ends. */
-  clock: { first: 10, shrink: 0.94, newKind: 1.5, ticktock: 0.6, echo: 1.35, slowSand: 1.25, rush: 0.75 },
-  points: { right: 10, quick: 5, quickDraw: 10, side: 10, perfect: 100, tip: 150 },
+  clock: { first: 10, shrink: 0.94, newKind: 1.5, ticktock: 0.6, echo: 1.35, slowSand: 1.25, rush: 0.75, less: 0.9, trickster: 0.75, bossHunter: 0.85 },
+  points: { right: 10, quick: 5, quickDraw: 10, side: 10, otherSide: -5, perfect: 100, tip: 300 },
   /** A right answer in the first part of the clock is quick. */
   quickShare: 0.35,
+  /** Cards the snack adds to the next level. */
+  snackCards: 3,
+  /** Share of the score a mistake takes with a hot streak, and the phoenix when it saves the run. */
+  toll: { hotStreak: 0.1, phoenix: 0.5 },
   comboEvery: 5,
   medicEvery: 12,
   /** Share of the clock that the first pause on a card leaves at least; the next ones give nothing back. */
@@ -44,7 +48,7 @@ export interface Fact {
 
 export type GameEvent =
   | { type: 'right'; fact: Fact | null; points: number; combo: number; comboUp: boolean; quick: boolean; maybe: boolean }
-  | { type: 'wrong'; fact: Fact | null; /** What the player said; null when the time ran out. */ said: boolean | null; timeout: boolean; saved: 'armour' | 'phoenix' | null }
+  | { type: 'wrong'; fact: Fact | null; /** What the player said; null when the time ran out. */ said: boolean | null; timeout: boolean; /** Points a deal took for it. */ lost: number; saved: 'armour' | 'phoenix' | null }
   | { type: 'healed' }
   | { type: 'level'; perfect: boolean; points: number; boss: BossId | null }
   | { type: 'took'; perk: PerkId }
@@ -70,6 +74,8 @@ export interface GameState {
   /** Cards already answered on this level. */
   done: number;
   mistakes: number;
+  /** Cards added to this level only. */
+  extraCards: number;
   /** Kinds still owed to this level's deck, so a new kind is sure to appear. */
   owed: KindId[];
   /** Kinds met in this run: the first card of a kind gets more time. */
@@ -136,6 +142,7 @@ export function initialState(seed: number, best: Best = { score: 0, level: 0 }):
     previous: null,
     done: 0,
     mistakes: 0,
+    extraCards: 0,
     owed: [],
     seen: [],
     firstOfKind: false,
@@ -176,7 +183,7 @@ export function has(s: GameState, perk: PerkId): boolean {
 }
 
 export function levelCards(s: GameState): number {
-  return CONFIG.levelCards - 2 * count(s.perks, 'shortDeck');
+  return CONFIG.levelCards - 2 * count(s.perks, 'shortDeck') + count(s.perks, 'slowSand') + s.extraCards;
 }
 
 /** True while yes is on the left. The pact holds for the whole run; Mirra swaps the sides once more while her cards are played. */
@@ -199,7 +206,7 @@ function factOf(s: GameState): Fact | null {
 }
 
 export function comboEvery(s: GameState): number {
-  return CONFIG.comboEvery - count(s.perks, 'hotStreak');
+  return CONFIG.comboEvery - count(s.perks, 'hotStreak') + count(s.perks, 'softLanding');
 }
 
 export function combo(s: GameState): number {
@@ -280,6 +287,7 @@ function enterLevel(s: GameState, level: number): GameState {
     previous: null,
     done: 0,
     mistakes: 0,
+    extraCards: 0,
     offers: [],
     armourLeft: count(s.perks, 'armour'),
     maybesLeft: count(s.perks, 'maybe'),
@@ -318,6 +326,9 @@ function limitFor(s: GameState, kind: KindId, firstOfKind: boolean): number {
   if (s.boss === 'ticktock') t *= c.ticktock;
   if (s.boss === 'echo') t *= c.echo;
   if (has(s, 'rushPact')) t *= c.rush;
+  if (has(s, 'trickster') && KINDS[kind].family === 'tricks') t *= c.trickster;
+  if (has(s, 'bossHunter') && s.boss) t *= c.bossHunter;
+  t *= c.less ** (count(s.perks, 'spareHeart') + count(s.perks, 'shortDeck') + count(s.perks, 'tell'));
   return t * c.slowSand ** count(s.perks, 'slowSand');
 }
 
@@ -354,11 +365,11 @@ function advance(s: GameState): GameState {
   let points = 0;
   if (perfect && s.hearts >= s.maxHearts) points = CONFIG.points.perfect;
   next = emit({ ...next, score: next.score + points }, { type: 'level', perfect, points, boss: s.boss });
-  if (perfect) next = heal(next);
-  if (s.boss) next = heal(next);
+  if (perfect && !has(s, 'armour')) next = heal(next);
+  if (s.boss && !has(s, 'medic')) next = heal(next);
   if (s.boss && has(s, 'bossHunter')) next = heal(next);
 
-  const [offers, rolled] = withRng(next, (rng) => drawOffers(rng, s.perks, s.level, s.boss !== null, next.hearts < next.maxHearts));
+  const [offers, rolled] = withRng(next, (rng) => drawOffers(rng, s.perks, s.level, s.boss !== null, { now: next.hearts, max: next.maxHearts }));
   return { ...rolled, phase: 'reward', offers, offerIndex: 0, settle: CONFIG.settle.reward, serial: s.serial + 1 };
 }
 
@@ -372,20 +383,24 @@ function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
   let base: number = p.right;
   if (quick) base += p.quick + p.quickDraw * count(s.perks, 'quickDraw');
   if (!maybe && has(s, yes ? 'optimist' : 'pessimist')) base += p.side;
+  if (!maybe && has(s, yes ? 'pessimist' : 'optimist')) base += p.otherSide;
 
-  const streak = s.streak + 1;
+  // “Maybe” is right, but the combo starts over.
+  const streak = maybe ? 0 : s.streak + 1;
   const unbroken = s.unbroken + 1;
   const after = { ...s, streak, unbroken };
   const times = combo(after);
   const family = s.card ? KINDS[s.card.kind].family : null;
   let gain = base * times;
-  if (family === 'numbers' && has(s, 'mathDegree')) gain *= 2;
-  if (family === 'pictures' && has(s, 'sharpEye')) gain *= 2;
+  if (has(s, 'mathDegree')) gain *= family === 'numbers' ? 2 : family === 'pictures' ? 0.5 : 1;
+  if (has(s, 'sharpEye')) gain *= family === 'pictures' ? 2 : family === 'numbers' ? 0.5 : 1;
   if (family === 'tricks' && has(s, 'trickster')) gain *= 3;
-  if (s.hearts === 1 && has(s, 'cliffhanger')) gain *= 3;
+  if (has(s, 'cliffhanger')) gain *= s.hearts === 1 ? 3 : s.hearts > 2 ? 0.5 : 1;
+  if (!quick && has(s, 'quickDraw')) gain *= 0.5;
   if (s.boss && has(s, 'bossHunter')) gain *= 2;
   if (has(s, 'mirrorPact')) gain *= 2;
   if (has(s, 'glassPact')) gain *= 3;
+  gain = Math.ceil(gain);
 
   let next = emit(
     { ...after, score: s.score + gain, longestStreak: Math.max(s.longestStreak, unbroken), rightTotal: s.rightTotal + 1 },
@@ -400,9 +415,13 @@ function answerWrong(s: GameState, said: boolean | null): GameState {
   const phoenix = !armoured && s.hearts === 1 && has(s, 'phoenix') && !s.phoenixUsed;
   const hearts = armoured || phoenix ? s.hearts : s.hearts - 1;
   const timeout = said === null;
+  // The mistake that ends the run takes no points: the final score is the one the player saw.
+  const toll = hearts === 0 ? 0 : phoenix ? CONFIG.toll.phoenix : Math.min(1, CONFIG.toll.hotStreak * count(s.perks, 'hotStreak'));
+  const lost = Math.floor(s.score * toll);
   const next = emit(
     {
       ...s,
+      score: s.score - lost,
       hearts,
       armourLeft: s.armourLeft - (armoured ? 1 : 0),
       phoenixUsed: s.phoenixUsed || phoenix,
@@ -411,7 +430,7 @@ function answerWrong(s: GameState, said: boolean | null): GameState {
       unbroken: 0,
       streak: has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0,
     },
-    { type: 'wrong', fact: factOf(s), said, timeout, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
+    { type: 'wrong', fact: factOf(s), said, timeout, lost, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
   );
   if (hearts === 0) return endRun(next);
   const after = advance(next);
@@ -456,10 +475,11 @@ function take(s: GameState, perk: PerkId): GameState {
   next = emit(next, { type: 'took', perk });
   if (perk === 'spareHeart') next = heal({ ...next, maxHearts: next.maxHearts + 1 });
   if (perk === 'snack') next = heal(next);
-  if (perk === 'tip') next = { ...next, score: next.score + CONFIG.points.tip * s.level };
+  if (perk === 'tip') next = { ...next, score: next.score + CONFIG.points.tip * s.level, hearts: next.hearts - 1 };
   // The glass pact caps hearts at two, whatever comes before or after it.
   if (has(next, 'glassPact')) next = { ...next, maxHearts: 2, hearts: Math.min(2, next.hearts) };
-  return enterLevel(next, s.level + 1);
+  next = enterLevel(next, s.level + 1);
+  return perk === 'snack' ? { ...next, extraCards: CONFIG.snackCards } : next;
 }
 
 function answer(s: GameState, side: Side): GameState {

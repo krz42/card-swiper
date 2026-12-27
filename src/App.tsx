@@ -191,7 +191,7 @@ export default function App() {
           break;
         }
         case 'wrong': {
-          setReply({ key, right: false, fact: e.fact, said: e.said, gain: e.saved ? t(`fb.${e.saved}`) : e.timeout ? t('fb.time') : null });
+          setReply({ key, right: false, fact: e.fact, said: e.said, gain: [e.saved && t(`fb.${e.saved}`), !e.saved && e.timeout && t('fb.time'), e.lost > 0 && `−${num(e.lost)}`].filter(Boolean).join('  ') || null });
           bits?.burst(hx, hy, e.saved ? 10 : 22, e.saved ? ['#19e3e6', '#f4e9d2'] : HEART_COLOURS, e.saved ? 'dot' : 'heart', 0.8);
           if (!e.saved && !calmQuery.matches)
             table.current?.animate(

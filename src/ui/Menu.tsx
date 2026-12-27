@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { inRun, type GameState } from '../game/engine';
+import { canMaybe, inRun, type GameState } from '../game/engine';
 import { LANGS } from '../i18n';
 import type { Settings } from '../storage';
 import { canVibrate } from '../fx/sound';
@@ -86,6 +86,7 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
                             {n > 1 && ` ×${n}`}
                           </b>
                           <small>{t(`perk.${id}.does`)}</small>
+                          <small className="but">{t(`perk.${id}.but`)}</small>
                         </span>
                       </li>
                     );
@@ -101,7 +102,8 @@ export function Menu({ state, words: { t, lang }, settings, onSettings, onClose,
             )}
             <Choice label={t('settings.language')} value={lang} options={[...LANGS]} onChange={(l) => onSettings({ ...settings, lang: l })} />
           </section>
-          <p className="quiet keys">{t('pause.keys')}</p>
+          <p className="quiet keys">{t('pause.keys')}
+            {canMaybe({ ...state, paused: false }) && `, ${t('pause.keyMaybe')}`}</p>
         </div>
         <footer>
           {asking ? (

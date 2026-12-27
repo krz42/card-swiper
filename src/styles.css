@@ -376,7 +376,8 @@ s.word {
   top: 2.5cqw;
   left: 50%;
   translate: -50%;
-  max-width: 66cqw;
+  max-width: 80cqw;
+  width: max-content;
   padding: 1cqw 3cqw 1.3cqw;
   background: var(--ink);
   color: var(--bone);
@@ -473,6 +474,14 @@ s.word {
 .band p + .prompt,
 .band h2 ~ .prompt {
   color: #6ff0e2;
+}
+/* The price of the deal. */
+.face-perk .but {
+  margin: 0 -4cqw;
+  padding: 1.6cqw 3cqw 2cqw;
+  background: #a30f3a;
+  color: #fff;
+  font-weight: 800;
 }
 .is-dizzy {
   animation: dizzy 12s linear infinite;
@@ -702,7 +711,8 @@ s.word {
   background: repeating-conic-gradient(var(--ray) 0 12deg, transparent 0 24deg);
 }
 .face-perk .art-box {
-  padding: 9cqw 0 2cqw;
+  grid-template-rows: minmax(0, 1fr);
+  padding: 11cqw 0 3cqw;
 }
 .perk-icon {
   overflow: visible;
@@ -947,6 +957,10 @@ s.word {
   font-size: 14px;
   font-weight: 500;
   line-height: 1.3;
+}
+.perk-list .but {
+  color: #a30f3a;
+  font-weight: 700;
 }
 .settings {
   display: flex;

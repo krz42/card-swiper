@@ -191,6 +191,33 @@ describe('perks', () => {
     expect(play(withRules(['medic'], null, { hearts: 1, unbroken: 10, streak: 11 })).hearts).toBe(1);
   });
 
+  it('every deal has its price', () => {
+    const time = (perks: PerkId[], boss: BossId | null = null) => {
+      const s = go({ ...start(), phase: 'ready', perks, boss, settle: 0 }, 'right');
+      return s.limit;
+    };
+    for (const id of ['spareHeart', 'tell', 'shortDeck'] as const) expect(time([id])).toBeCloseTo(time([]) * 0.9);
+    expect(time(['bossHunter'], 'blink')).toBeCloseTo(time([], 'blink') * 0.85);
+    expect(levelCards(withRules(['slowSand']))).toBe(11);
+    expect(play(withRules(['hotStreak'], null, { score: 1000 }), false).score).toBe(900);
+    expect(play(withRules(['phoenix'], null, { score: 1000, hearts: 1 }), false).score).toBe(500);
+    expect(play(withRules(['hotStreak'], null, { score: 1000, hearts: 1 }), false)).toMatchObject({ phase: 'over', score: 1000 });
+    expect(go(withRules(['maybe'], null, { maybesLeft: 1, streak: 9 }), 'up').streak).toBe(0);
+    expect(playLevel(withRules(['armour'], null, { hearts: 2 })).hearts).toBe(2);
+    expect(playLevel(withRules([], null, { hearts: 2 })).hearts).toBe(3);
+  });
+
+  it('the snack makes only the next level longer, the tip costs a heart', () => {
+    const s = { ...playLevel(play(start(), false)), offerIndex: 0, hearts: 2 };
+    const snack = go({ ...s, offers: ['snack', 'tip', 'tell'] }, 'right');
+    expect(snack.hearts).toBe(3);
+    expect(levelCards(snack)).toBe(13);
+    const after = playLevel(go(settled(snack), isMirrored(snack) ? 'left' : 'right'));
+    expect(after).toMatchObject({ phase: 'reward', done: 13 });
+    expect(levelCards(go({ ...after, offers: ['medic', 'tip', 'tell'], offerIndex: 0 }, 'right'))).toBe(10);
+    expect(go({ ...s, offers: ['tip', 'snack', 'tell'] }, 'right')).toMatchObject({ hearts: 1, perks: [] });
+  });
+
   it('a treat works at once and is not kept', () => {
     let s = playLevel(play(start(), false));
     s = go({ ...s, offers: ['snack', 'tip', 'tell'] }, 'right');
