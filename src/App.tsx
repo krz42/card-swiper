@@ -22,7 +22,7 @@ import { loadGame, loadSettings, saveBest, saveRun, saveSettings, type Settings 
 import { paletteFor, startBackdrop, type Backdrop } from './fx/backdrop';
 import { startParticles, type Particles } from './fx/particles';
 import { sense, soundsFor, wakeSound } from './fx/sound';
-import { CardFace, cardColour, type Words } from './ui/CardFace';
+import { CardFace, cardColour, spoken, type Words } from './ui/CardFace';
 import { Hearts } from './ui/Hearts';
 import { Host, Paws, type Mood } from './ui/Host';
 import { Menu } from './ui/Menu';
@@ -122,8 +122,14 @@ export default function App() {
   // Leaving the page pauses a run.
   useEffect(() => {
     const onHide = () => document.hidden && inRun(stateRef.current) && openMenu();
+    // A reload leaves no time for another render: keep the clock as it is right now.
+    const onLeave = () => saveRun(stateRef.current);
     document.addEventListener('visibilitychange', onHide);
-    return () => document.removeEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onLeave);
+    };
   }, [openMenu]);
 
   // ---------- cards that leave the table ----------
@@ -149,6 +155,8 @@ export default function App() {
     };
     setGhosts((all) => [...all.slice(-2), ghost]);
   }, [state]);
+
+  const over = state.phase === 'over';
 
   const swipe = useCallback((side: Side, x = 0, y = 0): boolean => {
     const s = stateRef.current;
@@ -220,7 +228,6 @@ export default function App() {
           if (b) b.kick = 1;
           break;
         case 'over':
-          setNote(null);
           if (e.newBest) bits?.burst(cx, cy, 90, ['#ffd23f', '#fff6e6', '#ff8fb8'], 'paper', 2.1);
           break;
         case 'begin':
@@ -232,10 +239,11 @@ export default function App() {
   }, [state.seq, state.events, state.streak]);
 
   useEffect(() => {
-    if (!note) return;
+    // After the last mistake the host keeps telling what was true.
+    if (!note || (note.kind === 'truth' && over)) return;
     const timer = setTimeout(() => setNote(null), note.kind === 'truth' ? 1900 : 900);
     return () => clearTimeout(timer);
-  }, [note]);
+  }, [note, over]);
   useEffect(() => {
     if (mood === 'calm') return;
     const timer = setTimeout(() => setMood('calm'), 1100);
@@ -264,7 +272,6 @@ export default function App() {
   }, [beating, state.serial]);
 
   const mirrored = isMirrored(state);
-  const over = state.phase === 'over';
   useEffect(() => {
     const b = backdrop.current;
     if (!b) return;
@@ -284,6 +291,8 @@ export default function App() {
     const onPointer = () => wakeSound();
     const onKey = (e: KeyboardEvent) => {
       wakeSound();
+      // A held Enter would press the button in focus again and again.
+      if (e.repeat && e.key === 'Enter') e.preventDefault();
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (stateRef.current.paused) {
         if (e.key === 'Escape' || e.code === 'KeyP') closeMenu();
@@ -436,6 +445,10 @@ export default function App() {
               </div>
             </>
           )}
+        </div>
+
+        <div className="unseen" aria-live="assertive">
+          {menu === 'closed' && spoken(state, words)}
         </div>
 
         <main className="table" ref={table}>

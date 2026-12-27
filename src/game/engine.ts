@@ -18,6 +18,8 @@ export const CONFIG = {
   quickShare: 0.35,
   comboEvery: 5,
   medicEvery: 12,
+  /** Share of the clock that the first pause on a card leaves at least; the next ones give nothing back. */
+  resumeShare: 0.5,
   /** Seconds Blink leaves the card open, for a card of time 1. */
   blinkAfter: 1.7,
   /** Share of the clock left when the "tell" shows. */
@@ -25,7 +27,7 @@ export const CONFIG = {
   /** Share of the clock left when the heart starts to beat. */
   dangerShare: 0.4,
   /** Seconds a card takes no answer after it appears, so a tap meant for the card before cannot land on it. */
-  settle: { nudge: 0.3, next: 0.25, reward: 0.6, ready: 0.45, over: 0.9 },
+  settle: { nudge: 0.3, begin: 0.25, late: 0.25, next: 0.25, reward: 0.6, ready: 0.45, over: 0.9 },
 } as const;
 
 /** start: the first card. ready: the card before a level. reward: the choice of a perk. over: the last card. */
@@ -75,7 +77,11 @@ export interface GameState {
   timeLeft: number;
   /** Seconds the card has been on the table. */
   age: number;
+  /** Pauses while this card was due. */
+  pauses: number;
   streak: number;
+  /** Right answers since the last mistake; unlike the streak, nothing softens its end. */
+  unbroken: number;
   longestStreak: number;
   rightTotal: number;
   wrongTotal: number;
@@ -132,7 +138,9 @@ export function initialState(seed: number, best: Best = { score: 0, level: 0 }):
     limit: 1,
     timeLeft: 1,
     age: 0,
+    pauses: 0,
     streak: 0,
+    unbroken: 0,
     longestStreak: 0,
     rightTotal: 0,
     wrongTotal: 0,
@@ -169,7 +177,7 @@ export function isMirrored(s: GameState): boolean {
   return has(s, 'mirrorPact') !== (s.boss === 'mirra' && s.phase === 'playing');
 }
 
-/** The answer the rules want for the card on the table; null when any will do (Echo's first card). */
+/** The answer the rules want for the card on the table; null when any will do (a card Echo gives to remember). */
 export function wanted(s: GameState): boolean | null {
   if (!s.card) return null;
   if (s.boss === 'echo') return s.previous ? s.previous.answer : null;
@@ -205,7 +213,7 @@ export function canAnswer(s: GameState): boolean {
 }
 
 export function canMaybe(s: GameState): boolean {
-  return s.phase === 'playing' && s.maybesLeft > 0;
+  return s.phase === 'playing' && s.maybesLeft > 0 && wanted(s) !== null;
 }
 
 export function inRun(s: GameState): boolean {
@@ -235,8 +243,13 @@ function withRng<T>(s: GameState, use: (rng: Rng) => T): [T, GameState] {
   return [result, { ...s, rngState: rng.state }];
 }
 
+/** The best score, the current run included: a run that is given up counts too. */
+function bestWith(s: GameState): Best {
+  return { score: Math.max(s.best.score, s.score), level: s.score > 0 ? Math.max(s.best.level, s.level) : s.best.level };
+}
+
 function newRun(s: GameState): GameState {
-  const fresh: GameState = { ...initialState(s.rngState, s.best), serial: s.serial, events: s.events, seq: s.seq };
+  const fresh: GameState = { ...initialState(s.rngState, bestWith(s)), serial: s.serial, events: s.events, seq: s.seq };
   // The player has just said yes to a game: the first level starts without another question.
   return beginLevel(enterLevel(fresh, 1));
 }
@@ -264,7 +277,7 @@ function enterLevel(s: GameState, level: number): GameState {
 
 function beginLevel(s: GameState): GameState {
   const fresh = freshKinds(s);
-  const begun: GameState = { ...s, phase: 'playing', settle: 0, owed: [...fresh, ...fresh] };
+  const begun: GameState = { ...s, phase: 'playing', settle: CONFIG.settle.begin, owed: [...fresh, ...fresh] };
   return dealCard(emit(begun, { type: 'begin', boss: s.boss }));
 }
 
@@ -312,6 +325,7 @@ function dealCard(s: GameState, kind?: KindId): GameState {
     limit,
     timeLeft: limit,
     age: 0,
+    pauses: 0,
     serial: s.serial + 1,
   };
 }
@@ -339,14 +353,15 @@ function heal(s: GameState): GameState {
 }
 
 function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
-  const quick = s.timeLeft >= s.limit * (1 - CONFIG.quickShare);
+  const quick = s.pauses === 0 && s.timeLeft >= s.limit * (1 - CONFIG.quickShare);
   const p = CONFIG.points;
   let base: number = p.right;
   if (quick) base += p.quick + p.quickDraw * count(s.perks, 'quickDraw');
   if (!maybe && has(s, yes ? 'optimist' : 'pessimist')) base += p.side;
 
   const streak = s.streak + 1;
-  const after = { ...s, streak };
+  const unbroken = s.unbroken + 1;
+  const after = { ...s, streak, unbroken };
   const times = combo(after);
   const family = s.card ? KINDS[s.card.kind].family : null;
   let gain = base * times;
@@ -359,10 +374,10 @@ function answerRight(s: GameState, yes: boolean, maybe: boolean): GameState {
   if (has(s, 'glassPact')) gain *= 3;
 
   let next = emit(
-    { ...after, score: s.score + gain, longestStreak: Math.max(s.longestStreak, streak), rightTotal: s.rightTotal + 1 },
+    { ...after, score: s.score + gain, longestStreak: Math.max(s.longestStreak, unbroken), rightTotal: s.rightTotal + 1 },
     { type: 'right', yes, points: gain, combo: times, comboUp: times > combo(s), quick, maybe },
   );
-  if (has(s, 'medic') && streak % CONFIG.medicEvery === 0) next = heal(next);
+  if (has(s, 'medic') && unbroken % CONFIG.medicEvery === 0) next = heal(next);
   return advance(next);
 }
 
@@ -380,11 +395,15 @@ function answerWrong(s: GameState, timeout: boolean): GameState {
       phoenixUsed: s.phoenixUsed || phoenix,
       mistakes: s.mistakes + 1,
       wrongTotal: s.wrongTotal + 1,
+      unbroken: 0,
       streak: has(s, 'softLanding') ? Math.floor(s.streak / 2) : 0,
     },
     { type: 'wrong', timeout, truth, saved: armoured ? 'armour' : phoenix ? 'phoenix' : null },
   );
-  return hearts === 0 ? endRun(next) : advance(next);
+  if (hearts === 0) return endRun(next);
+  const after = advance(next);
+  // The next card came by itself: an answer meant for the one before must not land on it.
+  return timeout && after.phase === 'playing' ? { ...after, settle: CONFIG.settle.late } : after;
 }
 
 function endRun(s: GameState): GameState {
@@ -393,7 +412,7 @@ function endRun(s: GameState): GameState {
     {
       ...s,
       phase: 'over',
-      best: { score: Math.max(s.best.score, s.score), level: Math.max(s.best.level, s.level) },
+      best: bestWith(s),
       newBest,
       nudge: null,
       settle: CONFIG.settle.over,
@@ -432,8 +451,10 @@ function take(s: GameState, perk: PerkId): GameState {
 
 function answer(s: GameState, side: Side): GameState {
   if (side === 'up') {
-    if (!canMaybe(s)) return s;
-    return answerRight({ ...s, maybesLeft: s.maybesLeft - 1 }, wanted(s) ?? true, true);
+    const want = wanted(s);
+    // Nothing to be unsure about on a card to remember.
+    if (want === null || !canMaybe(s)) return s;
+    return answerRight({ ...s, maybesLeft: s.maybesLeft - 1 }, want, true);
   }
   const yes = (side === 'right') !== isMirrored(s);
   switch (s.phase) {
@@ -447,9 +468,34 @@ function answer(s: GameState, side: Side): GameState {
       return yes ? take(s, s.offers[s.offerIndex]) : browse(s, (s.offerIndex + 1) % s.offers.length);
     case 'playing': {
       const want = wanted(s);
-      return want === null || want === yes ? answerRight(s, yes, false) : answerWrong(s, false);
+      if (want === null) return remembered(s);
+      return want === yes ? answerRight(s, yes, false) : answerWrong(s, false);
     }
   }
+}
+
+/** A card that Echo gives to remember is not an answer: no points, and the level is not shorter by it. */
+function remembered(s: GameState): GameState {
+  return emit(dealCard(s), { type: 'browse' });
+}
+
+/**
+ * Another card of the same kind: a pause gives no free look at the card and no way round its kind. The clock goes on from
+ * where it was. After a break nobody has to know what the card before was, so Echo begins again and no card asks about it.
+ */
+function resumeCard(s: GameState): GameState {
+  const share = s.timeLeft / s.limit;
+  const next = dealCard({ ...s, card: null }, s.card?.kind);
+  const limit = s.limit;
+  return {
+    ...next,
+    limit,
+    timeLeft: limit * (s.pauses === 0 ? Math.max(share, CONFIG.resumeShare) : share),
+    pauses: s.pauses + 1,
+    firstOfKind: s.firstOfKind,
+    owed: s.owed,
+    settle: CONFIG.settle.begin,
+  };
 }
 
 function browse(s: GameState, index: number): GameState {
@@ -477,8 +523,7 @@ export function reduce(s: GameState, action: Action): GameState {
       const timeLeft = s.timeLeft - action.dt;
       if (timeLeft > 0) return { ...s, timeLeft, age: s.age + action.dt };
       const spent = { ...s, timeLeft: 0, age: s.limit };
-      // Echo's first card is only there to be remembered.
-      return wanted(s) === null ? dealCard({ ...spent, done: s.done + 1 }) : answerWrong(spent, true);
+      return wanted(s) === null ? { ...remembered(spent), settle: CONFIG.settle.late } : answerWrong(spent, true);
     }
 
     case 'pause':
@@ -487,8 +532,7 @@ export function reduce(s: GameState, action: Action): GameState {
     case 'resume': {
       if (!s.paused) return s;
       const resumed = { ...s, paused: false };
-      // Another card of the same kind: a pause gives no free thinking time and no way round a kind. The card before stays the same.
-      return s.phase === 'playing' ? dealCard({ ...resumed, card: s.previous }, s.card?.kind) : resumed;
+      return s.phase === 'playing' ? resumeCard(resumed) : resumed;
     }
 
     case 'restart':

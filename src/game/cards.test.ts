@@ -76,9 +76,8 @@ describe('cards', () => {
     it(`${kind}: about half of the cards are yes`, () => {
       for (const level of LEVELS) {
         const share = sample(kind, level).filter(({ card }) => card.answer).length / N;
-        // Questions about the game itself lean to no: some earlier cards have no name to ask for.
-        expect(share).toBeGreaterThan(kind === 'meta' ? 0.35 : 0.45);
-        expect(share).toBeLessThan(0.55);
+        expect(share).toBeGreaterThan(0.44);
+        expect(share).toBeLessThan(kind === 'meta' ? 0.6 : 0.56);
       }
     });
   }

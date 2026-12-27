@@ -5,7 +5,7 @@ import type { T } from '../i18n';
 
 const INK = '#1a1423';
 const CREAM = '#fff6e6';
-const INK_COLOURS = { red: '#e02440', blue: '#1f5bff', green: '#12a35a', black: '#1a1423' } as const;
+const INK_COLOURS = { yellow: '#ffd91f', blue: '#2563ff', white: '#ffffff', black: '#1a1423' } as const;
 
 export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
   switch (art.type) {
@@ -31,7 +31,7 @@ export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
         </svg>
       );
     case 'ink':
-      return <BigWord text={t(`ink.${art.word}`)} colour={INK_COLOURS[art.ink]} />;
+      return <BigWord text={t(`ink.${art.word}`)} colour={INK_COLOURS[art.ink]} printed={art.ink !== 'black'} />;
     case 'word':
       return <BigWord text={art.words[lang]} colour={INK} />;
     case 'clock':
@@ -56,6 +56,28 @@ export function CardArt({ art, lang, t }: { art: Art; lang: Lang; t: T }) {
   }
 }
 
+/** What the drawing shows, in words, for a screen reader; null when the card is text already. */
+export function describeArt(art: Art, t: T): string | null {
+  switch (art.type) {
+    case 'faces':
+      return t(art.faces.every((f) => JSON.stringify(f) === JSON.stringify(art.faces[0])) ? 'art.facesSame' : 'art.facesOdd', { n: art.faces.length });
+    case 'polygon':
+      return t('art.polygon', { n: art.points.length });
+    case 'tokens':
+      return [...new Set(art.tokens.map((k) => k.shape))].map((s) => `${t(`shape.${s}`)}: ${art.tokens.filter((k) => k.shape === s).length}`).join(', ');
+    case 'ink':
+      return t('art.ink', { word: `@ink.${art.word}`, ink: `@ink.${art.ink}` });
+    case 'clock':
+      return t('art.clock', { t: `${art.hour}:${String(art.minute).padStart(2, '0')}` });
+    case 'twin':
+      return t(art.mirrored ? 'art.mirrored' : 'art.turned');
+    case 'dice':
+      return t('art.dice', { list: art.dice.join(', ') });
+    default:
+      return null;
+  }
+}
+
 /** Font size in % of the card's width, so the longest line fills the card and never leaves it. */
 function fit(text: string, max: number, perLetter = 0.72): string {
   return `${Math.min(max, 82 / (text.length * perLetter))}cqw`;
@@ -72,9 +94,9 @@ function Lines({ lines }: { lines: string[] }) {
   );
 }
 
-function BigWord({ text, colour }: { text: string; colour: string }) {
+function BigWord({ text, colour, printed = false }: { text: string; colour: string; printed?: boolean }) {
   return (
-    <div className="art-word" style={{ fontSize: fit(text, 17, 0.86), color: colour }}>
+    <div className={`art-word ${printed ? 'printed' : ''}`} style={{ fontSize: fit(text, 17, 0.86), color: colour }}>
       {text}
     </div>
   );

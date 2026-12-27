@@ -1,4 +1,6 @@
-import type { Lang } from './game/cards';
+import { KINDS, type Lang } from './game/cards';
+import { BOSSES } from './game/bosses';
+import { PERKS } from './game/perks';
 import { initialState, inRun, type Best, type GameState } from './game/engine';
 
 const BEST_KEY = 'card-swiper.best.v2';
@@ -47,11 +49,24 @@ export function loadSettings(): Settings {
 
 export const saveSettings = (settings: Settings) => write(SETTINGS_KEY, settings);
 
+/** A saved run is used only if everything the screen draws is there; a broken one would leave an empty page on every visit. */
+function isWhole(s: GameState | undefined): s is GameState {
+  if (!s || typeof s !== 'object') return false;
+  const example = initialState(0);
+  const complete = (Object.keys(example) as (keyof GameState)[]).every(
+    (k) => k in s && (example[k] === null || (typeof s[k] === typeof example[k] && Array.isArray(s[k]) === Array.isArray(example[k]))),
+  );
+  if (!complete || !['ready', 'playing', 'reward'].includes(s.phase)) return false;
+  if (s.phase === 'playing' && !(s.card && s.card.kind in KINDS && s.card.art && s.card.prompt)) return false;
+  if (s.phase === 'reward' && !(s.offerIndex in s.offers)) return false;
+  return [...s.perks, ...s.offers].every((p) => p in PERKS) && (s.boss === null || s.boss in BOSSES);
+}
+
 /** The game to open with: the run left unfinished, paused, or a new start card. */
 export function loadGame(seed: number): GameState {
   const fresh = initialState(seed, loadBest());
   const saved = read(RUN_KEY) as { version?: number; state?: GameState } | null;
-  if (saved?.version !== RUN_VERSION || !saved.state || !inRun(saved.state)) return fresh;
+  if (saved?.version !== RUN_VERSION || !isWhole(saved.state)) return fresh;
   return { ...saved.state, best: fresh.best, paused: true, events: [] };
 }
 

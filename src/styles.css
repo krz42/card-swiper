@@ -513,6 +513,7 @@ button {
   color: var(--cream);
   font: 700 max(13px, 4.4cqw) / 1.15 var(--text);
   z-index: 1;
+  text-wrap: balance;
 }
 .tag.echo {
   width: max-content;
@@ -548,6 +549,19 @@ button {
   line-height: 1.22;
   letter-spacing: -0.035em;
   white-space: nowrap;
+}
+/* Light inks get a dark edge to read as well as black. */
+.art-word.printed {
+  -webkit-text-stroke: 2cqw var(--ink);
+  letter-spacing: 0.03em;
+  paint-order: stroke fill;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .clock-number {
   font: 800 13px var(--display);
@@ -909,7 +923,7 @@ button {
   --accent: #ffd23f;
 }
 .c-ink {
-  --c: #fbe9c8;
+  --c: #d9a184;
   --accent: #ff5d5d;
 }
 .c-word {

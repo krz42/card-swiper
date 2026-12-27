@@ -7,9 +7,10 @@ import { NUDGES } from './nudges';
 const go = (s: GameState, side: Side) => reduce(s, { type: 'answer', side });
 const wait = (s: GameState, dt: number) => reduce(s, { type: 'tick', dt });
 const settled = (s: GameState) => (s.settle > 0 ? wait(s, s.settle) : s);
-const start = (seed = 1) => go(initialState(seed), 'right');
+const start = (seed = 1) => settled(go(initialState(seed), 'right'));
 
-function play(s: GameState, right = true): GameState {
+function play(state: GameState, right = true): GameState {
+  const s = settled(state);
   const want = wanted(s) ?? true;
   return go(s, (want === right) !== isMirrored(s) ? 'right' : 'left');
 }
@@ -186,8 +187,8 @@ describe('perks', () => {
   });
 
   it('medic heals on every twelfth right answer in a row', () => {
-    expect(play(withRules(['medic'], null, { hearts: 1, streak: 11 })).hearts).toBe(2);
-    expect(play(withRules(['medic'], null, { hearts: 1, streak: 10 })).hearts).toBe(1);
+    expect(play(withRules(['medic'], null, { hearts: 1, unbroken: 11 })).hearts).toBe(2);
+    expect(play(withRules(['medic'], null, { hearts: 1, unbroken: 10, streak: 11 })).hearts).toBe(1);
   });
 
   it('a treat works at once and is not kept', () => {
@@ -223,9 +224,11 @@ describe('bosses', () => {
     expect(go(second, s.card!.answer ? 'left' : 'right').hearts).toBe(2);
   });
 
-  it('Echo: a first card left alone costs nothing', () => {
-    const s = withRules([], 'echo');
-    expect(wait(s, s.limit + 1)).toMatchObject({ hearts: 3, done: 1 });
+  it('Echo: a card to remember costs nothing, gives nothing and does not count', () => {
+    const s = withRules(['maybe'], 'echo', { maybesLeft: 1 });
+    expect(wait(s, s.limit + 1)).toMatchObject({ hearts: 3, done: 0, score: 0 });
+    expect(go(s, 'left')).toMatchObject({ hearts: 3, done: 0, score: 0 });
+    expect(go(s, 'up')).toBe(s);
   });
 
   it('a beaten boss returns a heart', () => {
@@ -247,11 +250,39 @@ describe('pause and settling', () => {
     expect(r).toMatchObject({ hearts: 3, done: 0 });
   });
 
-  it('under Echo the card to answer is the same after a pause', () => {
+  it('after a pause Echo gives a new card to remember', () => {
     const s = play(play(withRules([], 'echo')));
     const r = reduce(reduce(s, { type: 'pause' }), { type: 'resume' });
-    expect(wanted(r)).toBe(wanted(s));
-    expect(r.previous).toEqual(s.previous);
+    expect(wanted(r)).toBeNull();
+    expect(go(settled(r), 'left')).toMatchObject({ done: s.done, score: s.score });
+  });
+
+  it('pausing gives no time back twice and no quick points', () => {
+    const again = (s: GameState) => settled(reduce(reduce(s, { type: 'pause' }), { type: 'resume' }));
+    let s = start();
+    s = again(wait(s, s.limit * 0.9));
+    expect(s.timeLeft / s.limit).toBeCloseTo(0.5);
+    s = again(wait(s, s.limit * 0.4));
+    expect(s.timeLeft / s.limit).toBeCloseTo(0.1);
+    expect(play(again(start())).score).toBe(10);
+  });
+
+  it('a new kind stays new after a pause', () => {
+    const s = start();
+    const r = reduce(reduce(s, { type: 'pause' }), { type: 'resume' });
+    expect(r).toMatchObject({ firstOfKind: true, limit: s.limit, owed: s.owed });
+  });
+
+  it('a late answer does not land on the card that came by itself', () => {
+    const s = start();
+    const next = wait(s, s.limit + 0.01);
+    expect(go(next, 'left')).toBe(next);
+    expect(wait(next, next.settle).timeLeft).toBe(next.limit);
+  });
+
+  it('a run that is given up still counts for the best score', () => {
+    const s = reduce({ ...start(), score: 9999, level: 7 }, { type: 'restart' });
+    expect(s).toMatchObject({ score: 0, level: 1, best: { score: 9999, level: 7 } });
   });
 
   it('a tap meant for the last question does not answer the card after it', () => {

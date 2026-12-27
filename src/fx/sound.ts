@@ -142,7 +142,7 @@ export function wakeSound() {
       ctx = new AudioContext();
       const limiter = ctx.createDynamicsCompressor();
       const volume = ctx.createGain();
-      volume.gain.value = 0.7;
+      volume.gain.value = 1.1;
       limiter.connect(volume).connect(ctx.destination);
       master = limiter;
     }

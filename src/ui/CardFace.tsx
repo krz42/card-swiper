@@ -4,7 +4,7 @@ import { KINDS, KIND_IDS, type KindId, type Lang } from '../game/cards';
 import { PERKS } from '../game/perks';
 import { NUDGES } from '../game/nudges';
 import type { T } from '../i18n';
-import { CardArt, KindGlyph } from './art';
+import { CardArt, KindGlyph, describeArt } from './art';
 import { PerkIcon } from './PerkIcon';
 import { Host } from './Host';
 
@@ -12,6 +12,28 @@ export interface Words {
   t: T;
   lang: Lang;
   num: (n: number) => string;
+}
+
+/** The card on the table in words, read aloud when it changes. */
+export function spoken(s: GameState, { t, lang }: Words): string {
+  const nudge = s.nudge === null ? null : t(`nudge.${NUDGES[s.nudge].id}`);
+  switch (s.phase) {
+    case 'start':
+      return nudge ?? t('start.ask');
+    case 'over':
+      return nudge ?? `${t('over.title')}. ${s.score}. ${t('over.ask')}`;
+    case 'ready':
+      return `${t('ready.level', { n: s.level })}. ${s.boss ? `${t(`boss.${s.boss}`)}: ${t(`boss.${s.boss}.rule`)}` : ''} ${t('ready.ask')}`;
+    case 'reward': {
+      const id = s.offers[s.offerIndex];
+      return `${t(`perk.${id}`)}. ${t(`perk.${id}.does`)} ${t('reward.take')}`;
+    }
+    case 'playing': {
+      const { art, prompt } = s.card!;
+      const shown = art.type === 'lines' ? art.lines.join(' ') : art.type === 'row' ? art.numbers.join(', ') : art.type === 'word' ? art.words[lang] : (describeArt(art, t) ?? '');
+      return `${shown}. ${t(prompt.key, prompt.params)}`;
+    }
+  }
 }
 
 interface Props {

@@ -12,8 +12,9 @@ export interface Msg {
 }
 
 export type Shape = 'circle' | 'triangle' | 'square' | 'star';
-export type Ink = 'red' | 'blue' | 'green' | 'black';
-export const INKS: readonly Ink[] = ['red', 'blue', 'green', 'black'];
+/** Four inks that stay apart for colour-blind eyes too: they differ in lightness, or as blue and yellow. */
+export type Ink = 'yellow' | 'blue' | 'white' | 'black';
+export const INKS: readonly Ink[] = ['yellow', 'blue', 'white', 'black'];
 
 /** A drawn face: each field picks one of the variants in FACE_VARIANTS. */
 export interface Face {
@@ -307,17 +308,21 @@ function makeSteps(rng: Rng, d: number, yes: boolean): Draft {
 function makeMeta(rng: Rng, _d: number, yes: boolean, ctx: Context): Draft {
   const art: Art = { type: 'meta' };
   const prev = ctx.previous;
-  const about = prev ? rng.pick(['answer', 'kind', 'kind', 'hearts', 'level'] as const) : rng.pick(['hearts', 'level'] as const);
+  const about = rng.pick([
+    'hearts',
+    'level',
+    ...(prev ? (['answer'] as const) : []),
+    // Only after a kind that a question can name; otherwise the answer would always be no.
+    ...(prev && META_KINDS.includes(prev.kind) ? (['kind', 'kind', 'kind'] as const) : []),
+  ] as const);
   switch (about) {
     case 'answer': {
       const askYes = prev!.answer === yes;
       return { art, prompt: { key: askYes ? 'q.meta.lastYes' : 'q.meta.lastNo' }, answer: yes, truth: null };
     }
     case 'kind': {
-      const other = rng.pick(META_KINDS.filter((k) => k !== prev!.kind));
-      // Kinds without a one-word name are asked about only through another kind, so the answer follows the card.
-      const kind = yes && META_KINDS.includes(prev!.kind) ? prev!.kind : other;
-      return { art, prompt: { key: `q.meta.had.${kind}` }, answer: kind === prev!.kind, truth: null };
+      const kind = yes ? prev!.kind : rng.pick(META_KINDS.filter((k) => k !== prev!.kind));
+      return { art, prompt: { key: `q.meta.had.${kind}` }, answer: yes, truth: null };
     }
     case 'hearts': {
       const n = yes ? ctx.hearts : Math.max(1, ctx.hearts + rng.pick([-1, 1]));
